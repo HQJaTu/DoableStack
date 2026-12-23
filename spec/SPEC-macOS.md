@@ -1,0 +1,335 @@
+# DoableStack for macOS: port specification
+
+**Status: draft, 2026-12-23.** Nothing is built and nothing has been run on a Mac. The UI technology (§4) is the first decision to make; the rest of the document holds for every option unless it says otherwise.
+
+`SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
+
+Facts are marked where they matter: **[measured]** was run in this repository, **[verify]** is expected but must be tried on a Mac before anything depends on it.
+
+## 1. Goal and scope
+
+A Mac is one more device on the same stack: the same OneDrive folder, the same op-log format, live updates in both directions, and the same `ds` and `/ds-*` commands for Claude Code. **It is published in the Mac App Store** (decided 2026-12-23), so it must work inside Apple's App Sandbox from the first prototype.
+
+**First version (parity with Windows M1):** menu bar icon, New task popup, stack panel, global shortcuts, Settings, light and dark, shared storage and compaction, `ds` and `ds mcp`, start at login.
+
+**Not in scope:** iPhone and iPad, features Windows does not have, replacing the WPF app, any change to the file format.
+
+**Rules that hold here too:** rules live in `DoableStack.Core`; a device writes only its own op files; only https links open; every action has a key; focus is never stolen.
+
+## 2. What the existing code gives us
+
+Measured 2026-12-23 on Linux, on a scratch copy retargeted from `net10.0` / `net10.0-windows` to `net8.0` (the only SDK on that computer). Linux is not macOS, but .NET treats both as Unix, so this finds most portability faults.
+
+| Project | Lines | Result | On macOS |
+|---|---|---|---|
+| `DoableStack.Core` | ~800 | 139 of 139 tests pass **[measured]** | As it is |
+| `DoableStack.Infrastructure` | ~1,700 | Compiles; 164 of 166 tests pass **[measured]** | Small changes (§2.1) |
+| `DoableStack.Cli` (`ds`, `ds mcp`) | ~220 | Compiles **[measured]** | Retarget to `net10.0`; test over the socket |
+| `DoableStack.App` (WPF) | ~1,500 | Windows only | A new shell (§4) |
+| Installer, Package | | Windows only | New packaging (§6) |
+
+So the port is mostly **one new UI shell of about the size of the WPF one**, plus packaging. Rewriting Core and Infrastructure in another language would mean re-implementing the merge rules, where a small difference corrupts a shared stack.
+
+### 2.1 Changes needed in shared code
+
+These can be made and tested on Windows first, before anyone has a Mac.
+
+1. **Retarget `Infrastructure`, `Cli` and the Infrastructure tests to `net10.0`.** The Windows-only calls stay in the same project behind `OperatingSystem.IsWindows()` and `[SupportedOSPlatform("windows")]`; the compiler (CA1416) then reports any that leak. They are `WindowsOneDriveSource`, `Themes.SystemAppsAreLight` and `WaitForPipeDrain`.
+2. **`LogJson.SafeName` depends on the operating system** (failing test 1). It uses `Path.GetInvalidFileNameChars()`, which on Unix allows `:`, `\`, `?` and others. A Mac could then create a device folder that Windows and OneDrive refuse. Use the fixed Windows set everywhere; existing Windows folder names do not change.
+3. **`WindowsOneDriveSource` crashes off Windows** (failing test 2): `Registry.CurrentUser` is null there. On the Mac no detection takes its place: the user picks the folder (§5.1).
+4. **The pipe name.** .NET implements named pipes as Unix sockets, by default in the temporary folder that `TMPDIR` names. A `ds` started with another `TMPDIR` (a sandboxed Claude Code shell, for example) would look in the wrong place and spool instead. Use an absolute socket path, which .NET accepts as a pipe name on Unix. Under the sandbox it must be in the **app group container**, the one place the app and `ds` share (§5.5). macOS limits the path to about 104 bytes, and `~/Library/Group Containers/<group>/` uses much of that, so keep the group and file names short.
+5. **Single instance and `--replace`.** A named `EventWaitHandle` does not exist outside Windows. The Mac shell uses `NSRunningApplication` to find and quit the running copy.
+6. **Words.** "This PC", "tray", `Win+Alt+Q` and similar in shared messages must come from the shell.
+
+`FileSystemWatcher` and `Environment.SpecialFolder.LocalApplicationData` (`~/Library/Application Support`) work on macOS. The 60 s poll already covers missed file events.
+
+### 2.2 Native AOT
+
+Measured 2026-12-23 on Linux with `poc/macos/AotCheck`, a real Native AOT build of the shared code: the op log, merge, snapshot, compaction, spool and socket **fail as they are and pass with generated JSON code** **[measured]**. Reflection-based JSON cannot build its converters there. The prototype adds the generated code from outside (`AotJson.cs`); P0 moves it into Infrastructure, together with `SettingsStore`. `device.json` is now written from a named type, with the same contents.
+
+**On a real Mac** (Intel, macOS 26.7.5, .NET SDK 10.0.405, 2026-12-23): 139 of 139 Core tests pass, and every `AotCheck` test passes in a Native AOT build for `osx-x64` **[measured]**. The app itself, the sandbox and arm64 are still untested.
+
+## 3. Prerequisites for a macOS build
+
+### 3.1 What each option needs
+
+Options are described in §4.
+
+| | A: Avalonia | B: .NET + AppKit | C: Swift/Obj-C + C# library | D: Swift/Obj-C + C# helper | E: full rewrite |
+|---|---|---|---|---|---|
+| macOS to build on (a GitHub runner will do, §3.6) | No | **Yes** | **Yes** | **Yes** | **Yes** |
+| A real Mac to try the app on | **Yes** | **Yes** | **Yes** | **Yes** | **Yes** |
+| .NET 10 SDK | Yes | Yes | Yes | Yes | No |
+| .NET `macos` workload | No | **Yes** | No | No | No |
+| Command Line Tools | Yes, to sign | (in Xcode) | (in Xcode) | (in Xcode) | (in Xcode) |
+| Full Xcode | No | **Yes, exact version** | **Yes** | **Yes** | **Yes** |
+| Native AOT for the App Store build | Yes | Yes | Yes | No | No |
+| Swift or Objective-C code | A little, or P/Invoke | None | The whole UI | The whole UI | Everything |
+
+### 3.2 Hardware and operating system
+
+- [ ] **A Mac with Apple silicon.** Xcode 27 no longer runs on Intel Macs (third-party sources). 16 GB memory and 50 GB of free disk are comfortable (a recommendation, not a stated minimum).
+- [ ] **macOS 26.6 (Tahoe) or later**, which Xcode 27 to 27.3 require ([Apple](https://developer.apple.com/support/xcode/)).
+- [ ] Administrator rights on that Mac, for Xcode and its licence.
+- [ ] A **second Mac or a clean user account** for testing installs: Gatekeeper and permission prompts behave differently where the app was built.
+- [ ] **OneDrive for Mac**, signed in to the same account as the Windows computer. Ideally one test with a work account and one with a personal account.
+
+A virtual or rented Mac can build and sign, but is poor for testing shortcuts, focus and the menu bar.
+
+### 3.3 Development tools
+
+- [ ] **.NET 10 SDK, Arm64 installer** ([Microsoft](https://learn.microsoft.com/en-us/dotnet/core/install/macos)). .NET 11 exists, but it is a short-term release and the repository targets .NET 10 (LTS).
+- [ ] **Git 2.29 or later**: this repository uses SHA-256 object ids. Whether Xcode's own source control panel and other Git clients can open it is **[verify]**; command-line Git is the fallback.
+- [ ] **Xcode** (options B to E). Open it once, or run `sudo xcodebuild -runFirstLaunch`, to accept the licence and install components. Option A needs only `xcode-select --install`.
+- [ ] **Option B only:** `sudo dotnet workload install macos`. **The workload demands a matching Xcode**: the newest one (27.3.10074, 18 Dec 2026) requires Xcode 27.3 ([release notes](https://github.com/dotnet/macios/releases/tag/dotnet-10.0.1xx-xcode27.3-10074)). Pin both, and turn off Xcode's automatic updates.
+- [ ] **An editor:** VS Code with C# Dev Kit, or JetBrains Rider. Visual Studio for Mac is discontinued.
+- [ ] **PowerShell 7**, if the build scripts stay in PowerShell as on Windows (recommended: one script language).
+- [ ] **Claude Code** on the Mac, to test `ds mcp` and `/ds-*`.
+
+Check the computer (these lines work in PowerShell and zsh):
+
+```
+sw_vers -productVersion
+uname -m
+xcodebuild -version
+dotnet --info
+dotnet workload list
+git --version
+```
+
+### 3.4 Apple accounts, certificates and signing
+
+| Purpose | Needs | Cost |
+|---|---|---|
+| Run on your own Mac while developing | A free Apple Account and an *Apple Development* certificate | Free |
+| **Mac App Store (the goal)** | Apple Developer Program, distribution and installer certificates, a provisioning profile, App Sandbox, review | [99 USD a year](https://developer.apple.com/programs/whats-included/) |
+| Also give it out outside the App Store (optional) | *Developer ID Application* certificate, notarization | Included |
+
+- [ ] Choose the **bundle identifier** (`com.doablestack.app` is suggested). It must not change later: macOS ties permissions and settings to it.
+- [ ] **Sign development builds with a real certificate, not ad hoc.** macOS remembers permissions by signature, so an ad hoc build can lose them on every rebuild.
+- [ ] Enrol as an individual or as an organisation. Individual enrolment shows your legal name as the developer; an organisation needs a D-U-N-S number.
+- [ ] **For the App Store:** an app record in App Store Connect with the name *DoableStack* (reserve it early), the bundle identifier and an **app group** registered to the team, the privacy policy's address, App Privacy answers, screenshots, and the EU trader declaration. A trader's contact details are shown publicly in the EU.
+- [ ] **Entitlements:** `com.apple.security.app-sandbox`, `com.apple.security.files.user-selected.read-write`, `com.apple.security.files.bookmarks.app-scope`, `com.apple.security.application-groups`, and `com.apple.security.cs.allow-jit` unless the build is [Native AOT](https://learn.microsoft.com/en-us/dotnet/core/deploying/macos).
+- [ ] *Only outside the App Store*, for notarization: the **hardened runtime**, a secure timestamp, every nested executable signed (including `ds` and .NET's libraries), then `notarytool` and `stapler`. A .NET app that compiles at run time also needs the `com.apple.security.cs.allow-jit` entitlement.
+- [ ] Back up the signing keys. They never go in the repository or OneDrive.
+
+### 3.5 Assets
+
+- [ ] **App icon**: `.icns` made from `img/Logo ver3/DoableStack Logo.png` (1024 px).
+- [ ] **Menu bar icon**: a new single-colour template image with transparency (about 18 pt, at 1x and 2x). The colour logo does not suit a menu bar, and macOS recolours a template image for light and dark by itself.
+- [ ] Screenshots for the README and website.
+
+### 3.6 GitHub
+
+**GitHub Actions can do the whole macOS build**, for every option: compile, run the unit tests, sign, package and upload to App Store Connect. The runners are real macOS with Xcode and .NET installed. So no Mac is needed to *produce* the app.
+
+What it cannot replace is a Mac to *use* the app on: shortcuts, focus, the menu bar, permission prompts and a signed-in OneDrive must be tried by a person. Developing the UI through CI alone would also mean a push and a wait for every small change.
+
+- [ ] A **macOS job in CI**. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
+- [ ] Release secrets: the certificates as a password-protected `.p12`, its password, the provisioning profile, and an App Store Connect API key for the upload. Only the release workflow gets them.
+- [ ] Decide when the macOS job becomes a **required check** on `main`. Not before it has been stable for a while.
+- [ ] SonarQube Cloud: exclude the Mac shell from coverage, as `DoableStack.App` is.
+
+### 3.7 What can be done without a Mac
+
+Everything in §2.1 with its tests. A GitHub macOS runner (§3.6) can then prove the shared code on real macOS, and build the app itself, before any hardware is bought. The present Linux computer has only .NET SDK 8, so it needs the .NET 10 SDK to build the repository as it is.
+
+## 4. Options for the app
+
+Most Mac programming does happen in Xcode. New Mac code is mostly **Swift** today; Objective-C is still fully supported and calls the same AppKit classes. Wherever an option says Swift, Objective-C works too. For calling a C library it is even slightly more direct, but Swift has the better documentation, examples and future.
+
+What the shell needs from macOS is the same in every option: `NSStatusItem` (menu bar), `NSPanel` that takes keys without activating the app, `RegisterEventHotKey` (global shortcuts), `NSRunningApplication`, `SMAppService` (start at login). These are AppKit-level APIs, so the question is how directly each option reaches them.
+
+### A. Avalonia (C#)
+
+A cross-platform .NET UI toolkit with its own drawing, in the same style as the WPF code.
+
+- **For:** all C#; closest to the existing window code; could replace WPF later and give one shell for both systems. No Xcode or workload needed, and it can be [cross-compiled](https://docs.avaloniaui.net/docs/supported-platforms).
+- **Against:** controls are drawn, not native. The difficult parts (status item click, non-activating panel, shortcuts, focus) still need AppKit through interop. A third-party report says its tray icon's click event never fires on macOS **[verify]**, and left-click to open the panel is our main gesture.
+
+### B. .NET for macOS: AppKit from C# (recommended)
+
+Microsoft's `net10.0-macos` binds the Apple frameworks to C#. It is a real AppKit app, with windows built in code, written in C#.
+
+- **For:** native controls and behaviour; every API above is available directly (the shortcut call through P/Invoke); calls Core in the same process with no bridge; one language and one debugger; matches the "windows in code, no XAML" rule.
+- **Against:** Xcode and workload versions move in lockstep, so an Xcode update can stop the build. **The ordinary .NET runtime is [reported to abort in the sandbox](https://github.com/AvaloniaUI/Avalonia/issues/6529)** as soon as AppKit starts, with .NET 10 too, while Native AOT works and has passed App Review. So the app must be built with Native AOT, unless P1 shows that this kind of app is not affected (option A has the same limit). Microsoft's App Store guide covers Mac Catalyst rather than this kind of app **[verify]**. Smaller community, so examples must be translated from Swift. Builds only on macOS (a Mac or a GitHub runner). The code is Mac-only.
+
+### C. Swift or Objective-C app with the C# code as a native library
+
+An Xcode app. Core and Infrastructure are compiled with Native AOT to a `.dylib` with a C interface.
+
+- **For:** the most Mac-like result and tools (Interface Builder, SwiftUI, Instruments); one process; the merge rules stay in C#. Native AOT supports macOS on [x64 and Arm64](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/).
+- **Best fit for the App Store tools:** archive, validate and upload are standard Xcode steps, and Native AOT needs no JIT entitlement.
+- **Against:** a hand-made bridge. [Only simple C types cross it](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/interop), and only exports in the published project count, so state would travel as JSON with callbacks for changes. The JSON code uses reflection today and must move to source generation. Two languages, two build systems, and debugging across the boundary.
+
+### D. Swift or Objective-C app with a C# helper process
+
+The UI talks JSON to a background .NET process over a local socket. `ds` already works that way.
+
+- **For:** a clean boundary, each side testable alone; no Native AOT; the protocol has a tested start in `Infrastructure/Agent`.
+- **Against:** today's protocol covers `ds` verbs, not everything the panel does (Undo, drag and drop, change events), so it must grow. Two processes to start, watch, update, sandbox and sign (the App Store lets none keep running after the user quits without consent), and new failure states ("the helper is not running"). It also changes "the app is the single writer" to "the helper is".
+
+### E. Full native rewrite
+
+Swift for everything, including the stack rules, op log, merge and compaction.
+
+- **For:** no .NET in the app, the smallest download, plain Xcode.
+- **Against:** two implementations of the merge must agree exactly, for ever, on the same files. A disagreement damages the user's data on *all* devices. Every new rule is written twice. **Not recommended.**
+
+**Ruled out:** .NET MAUI. On the Mac it runs through Mac Catalyst (iPad-style apps), a poor fit for a menu bar app.
+
+### 4.1 Comparison
+
+| | A | B | C | D | E |
+|---|---|---|---|---|---|
+| Reuses Core and storage | Yes | Yes | Yes, over a bridge | Yes, over a socket | **No** |
+| Feels native | Fair | Good | Best | Best | Best |
+| New code | Medium | Medium | Large | Large | Largest |
+| Languages | C# | C# | C# + Swift/Obj-C | C# + Swift/Obj-C | Swift/Obj-C |
+| Risk to shared data | Low | Low | Low | Low | **High** |
+| Main risk | Interop for the core gestures | Xcode and workload lockstep | The bridge | Two processes | Diverging merge rules |
+
+### 4.2 Recommendation
+
+**B**, on one condition: the prototype (P1 in §8) must run **sandboxed and be accepted by TestFlight** before the panel is built. Nearly everything hard in this app is AppKit behaviour, and B reaches it from C# with no bridge. If the sandbox or the upload fails, **C is the fallback**: Core and Infrastructure carry over, and only the prototype is lost.
+
+- Choose **A** instead if one shell for Windows and Mac matters more than a native feel.
+- Choose **C** if you *want* to work in Xcode with Swift or Objective-C. It is the best of the native-language options, because the data rules stay shared.
+
+## 5. macOS behaviour
+
+### 5.1 Storage
+
+The sandbox shuts the app out of every folder the user has not picked, so SPEC §6.2's automatic detection is not possible here.
+
+- **First start asks for the folder.** An open dialog, starting at `~/Library/CloudStorage` where macOS keeps OneDrive (`OneDrive-Personal`, `OneDrive-<organisation>`; **[verify]**). The user picks the existing `Apps/DoableStack` folder, or the OneDrive folder on a first device. The app stores a *security-scoped bookmark*, so it asks only once.
+- **"Only on this Mac"** is the other choice, and stores the stack in the app's container.
+- If the bookmark stops working, say so and ask again. **Never fall back silently to a local stack.**
+- **Keep on this device:** the Windows file attributes do nothing here, and OneDrive's [command-line pin](https://learn.microsoft.com/en-us/sharepoint/files-on-demand-mac) is not for a sandboxed app. Ask the user to choose *Always Keep on This Device* in Finder.
+- **Online-only files:** reading one may block while it downloads. Read off the UI thread.
+- **File events** in a picked cloud folder: **[verify]**. The 60 s poll is the fallback.
+- **Settings and window positions** live in the app's container; the spool and socket in the app group container.
+
+### 5.2 Menu bar, panel and popup
+
+- No Dock icon (`LSUIElement`). Left-click toggles the panel, right-click opens the menu.
+- The menu bar can hide icons behind the notch or when it is full, so the shortcuts and `/exit` must be enough without it (the same rule as for the Windows tray).
+- New task is a **non-activating panel**: the previous app stays active, so there is no focus to give back.
+- `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
+
+### 5.3 Global shortcuts
+
+The Windows defaults do not translate: `⇧⌘Q` logs out, `⌃⌘Q` locks the screen, and `⌥` with a letter types characters. `⌃⌥` is VoiceOver's own modifier. macOS 15 was also [reported to refuse](https://developer.apple.com/forums/thread/763878) shortcuts that use only Option and Shift.
+
+Proposal: **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack **[verify]**. A failed registration is reported visibly, as on Windows.
+
+### 5.4 Window context
+
+The app records only the **name of the app in front**, which a developer with a similar App Store app [reports](https://dev.to/eduardo_revillavaquero_0/i-shipped-a-clipboard-manager-inside-the-macos-app-store-sandbox-heres-what-works-and-what-5a30) needs no permission. The same report says the Accessibility route to other apps' windows is closed in the sandbox, so window titles are not planned. The same source has global shortcuts working in the sandbox with no permission prompt.
+
+### 5.5 `ds` and Claude Code
+
+This is the largest unknown after the sandbox itself.
+
+- `ds` ships inside the app bundle and must be **sandboxed too**, with its own bundle identifier and the same app group. It then reaches the app's socket and the spool in the group container. Each part is documented or reported to work; no example of the whole combination was found **[verify]**.
+- **The app may not install anything in shared locations** (guideline 2.4.5), so there is no *Install command-line tool* button. Claude Code gets the full path instead, which Settings shows with a Copy button:
+
+  ```
+  claude mcp add --scope user doablestack -- /Applications/DoableStack.app/Contents/Helpers/ds mcp
+  ```
+
+- The `/ds-*` commands call `ds` by name, so the user adds a link or an alias by hand. `claude-code/README.md` gets a macOS section.
+- The app must be useful without Claude Code (guideline 4.2.3). It is.
+
+## 6. Packaging and distribution
+
+**The Mac App Store is the goal** (decided 2026-12-23). The [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/), 2.4.5 and 2.5, set these limits:
+
+| Rule | Effect on DoableStack |
+|---|---|
+| Must be sandboxed | The user picks the data folder (§5.1); `ds` changes (§5.5) |
+| One self-contained bundle, nothing in shared locations | No `ds` on PATH |
+| No start at login without consent | Off by default; a switch in Settings. The Windows app starts by itself |
+| Nothing keeps running after Quit without consent | Rules out a permanent helper (option D) |
+| Updates only through the App Store | No update check of our own |
+| Public APIs only | `RegisterEventHotKey` is old but public |
+
+- **TestFlight** gives test builds to others before release.
+- **A notarized `.dmg` on GitHub** can be added later from the same code. It is not part of the first release.
+- **Minimum macOS: 15.** The .NET 10 [support list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) covers 15, 26 and 27.
+- **Arm64 only at first.** Intel support means a second build and an Intel Mac to test on.
+- **Version:** the same tag as Windows. The upload to App Store Connect is a workflow run by hand with the tag, like *Store MSIX*.
+
+### 6.1 Licence: GPLv3 and the App Store
+
+DoableStack is under **GPLv3**. Apple does not forbid open source, and its [developer agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) names the GPL and only requires that open-source licences are followed. The conflict comes from the other side: the GPL forbids adding restrictions, and the App Store terms add some (on copying, modifying and where the app may be used). [GNU Go](https://www.fsf.org/news/2010-05-app-store-compliance) (2010) and VLC (2011) left the App Store after copyright holders complained.
+
+**The copyright holder is not bound by their own GPL grant** and can give Apple the app on other terms. Who holds the copyright is therefore what matters:
+
+- Every commit in the repository is by Jari Turkia, who holds the copyright, so there is no outside contributor to ask.
+- **An outside contribution under plain GPLv3 would end this freedom**, unless its author agrees to App Store distribution.
+- Someone else could not publish a fork in the App Store without permission.
+- Every library in the app must allow it. MIT, Apache 2.0 and BSD do; a GPL library by others does not. List them before the first upload.
+
+| Choice | Effect |
+|---|---|
+| **Keep GPLv3 and add an App Store permission** (recommended) | A short additional permission under GPLv3 section 7, plus a contribution rule in `DEVELOPMENT.md`. The code stays copyleft, and the position is clear to everyone. Nextcloud publishes a [similar statement](https://github.com/nextcloud/ios/blob/master/COPYING.iOS) |
+| Keep GPLv3 and change nothing | Works while there is one copyright holder, but the first outside contribution breaks it |
+| Change to MPL 2.0 | What VLC for iOS did. Changed files stay open; the rest may be combined with closed code |
+| Change to MIT or Apache 2.0 | Simplest, but anyone may publish a closed version |
+
+This is an engineer's reading, not legal advice.
+
+## 7. Repository layout
+
+One repository, one version, shared Core:
+
+```
+src/DoableStack.Core             net10.0         shared
+src/DoableStack.Infrastructure   net10.0         shared (was net10.0-windows)
+src/DoableStack.Cli              net10.0         shared (was net10.0-windows)
+src/DoableStack.App              net10.0-windows WPF shell
+src/DoableStack.Mac              net10.0-macos   the new shell (option B)
+build/Build-MacStore.ps1                         bundle, sign, package
+DoableStack.slnx                                 Windows and shared
+DoableStack.Mac.slnx                             Mac and shared
+```
+
+Two solutions, because neither system builds the other's shell by default. With option C or D, `src/DoableStack.Mac` holds the Xcode project instead.
+
+Use a short-lived branch per milestone and merge often. Shared-code changes (P0) go to `main` first; a long-lived port branch would drift from the Windows work.
+
+## 8. Milestones
+
+| | Content | Done when |
+|---|---|---|
+| **P0** Shared code | §2.1; a macOS job in CI | All tests pass on Windows **and** a macOS runner; the Windows app is unchanged for the user |
+| **P1** Prototype | **Sandboxed**: status item, both shortcuts, non-activating popup, a picked OneDrive test folder, `ds` over the app group; upload to TestFlight | Every **[verify]** is answered, TestFlight accepts the build, and the option is confirmed or changed |
+| **P2** Daily use | Panel, New task, Undo, Settings, shared storage, `ds` | A Mac and a PC share one stack for two weeks without a lost or duplicated task |
+| **P3** Release | Icon, start at login, licence permission, store listing, documents, privacy policy (`PRIVACY.md` §3 names only Windows folders) | Approved and installed from the Mac App Store on a clean Mac |
+
+During P1, use a **test folder**, never the real stack.
+
+## 9. Risks
+
+| Risk | Answer |
+|---|---|
+| A fault in the Mac app damages the shared stack | The merge code is shared and tested; test folder until P2; OneDrive keeps file versions |
+| OneDrive on the Mac delivers changes late or without file events | The 60 s poll; measure it in P1 |
+| An Xcode update breaks the build (option B) | Pin Xcode, workload and runner; update them together, on purpose |
+| OneDrive's folder layout changes | A folder chosen in Settings always works |
+| The .NET runtime or `ds` fails in the sandbox | Test it first (P1); fall back to option C, or release without `ds` |
+| App Review rejects the app | TestFlight early; explain the folder choice and `ds` in the review notes |
+| An outside contribution blocks App Store distribution | Settle the licence before accepting any (§6.1) |
+
+## 10. Decision log
+
+1. **The port has its own spec in the same repository** *(Resolved 2026-12-23)*: `SPEC.md` stays the source of truth for shared behaviour.
+2. **UI technology** *(Open)*: §4. Recommended: B, .NET for macOS with AppKit.
+3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
+4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
+5. **Minimum macOS and processor** *(Open)*: recommended: macOS 15, Arm64 only.
+6. **Default shortcuts** *(Open)*: recommended: `⌃⌥⌘N` and `⌃⌥⌘S`, after testing in P1.
+7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
+8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
+9. **Licence** *(Open; drafted 2026-12-23)*: keep GPLv3 and add an App Store permission (§6.1): `LICENSE-APP-STORE.md`, with the contribution rule in `DEVELOPMENT.md`. Awaiting approval of the text. To be settled before the first upload and before accepting any outside contribution.

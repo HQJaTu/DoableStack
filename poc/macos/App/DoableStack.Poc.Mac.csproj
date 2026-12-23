@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Prototype P1 of the macOS port. Build it with ../Build-Poc.ps1, which also adds ds, the entitlements and the signature. -->
+  <Import Project="../Shared.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>DoableStackPoc</AssemblyName>
+    <RootNamespace>DoableStack.Poc</RootNamespace>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ApplicationId>com.doablestack.poc</ApplicationId>
+    <ApplicationTitle>DoableStack PoC</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.0.1</ApplicationDisplayVersion>
+    <!-- Build-Poc.ps1 signs, after it has put ds into the bundle. -->
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+</Project>
