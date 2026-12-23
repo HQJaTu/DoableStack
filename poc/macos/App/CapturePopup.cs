@@ -6,8 +6,9 @@ using ObjCRuntime;
 
 namespace DoableStack.Poc;
 
-/// <summary>New task as a non-activating panel: it takes the keys while the previous app stays the active one, so there
-/// is no focus to give back (SPEC-macOS §5.2).</summary>
+/// <summary>New task as a panel that activates the app while it is open and hides the app when it closes, so that macOS
+/// itself gives the keys back to the previous app (SPEC-macOS §5.2). A non-activating panel took the keys, but on
+/// macOS 27 the previous app's window did not get them back, not even after an explicit activation.</summary>
 internal sealed class CapturePopup : NSPanel
 {
     private readonly NSTextField _text;
@@ -18,7 +19,7 @@ internal sealed class CapturePopup : NSPanel
         TitleVisibility = NSWindowTitleVisibility.Hidden;
         TitlebarAppearsTransparent = true;
         Level = NSWindowLevel.Floating;
-        HidesOnDeactivate = false; // the app is never active, so this would hide it at once
+        HidesOnDeactivate = true; // a click into another app puts the box away
         CollectionBehavior = NSWindowCollectionBehavior.CanJoinAllSpaces | NSWindowCollectionBehavior.FullScreenAuxiliary;
         _text = new NSTextField(new CGRect(14, 14, 532, 28))
         {
@@ -38,6 +39,7 @@ internal sealed class CapturePopup : NSPanel
         var clock = Stopwatch.StartNew();
         _text.StringValue = "";
         Center();
+        NSApplication.SharedApplication.Activate();
         MakeKeyAndOrderFront(null);
         MakeFirstResponder(_text);
         var shown = clock.ElapsedMilliseconds;
@@ -45,13 +47,14 @@ internal sealed class CapturePopup : NSPanel
         {
             var now = FrontApp();
             var line = $"New task: shown in {shown} ms, takes keys: {IsKeyWindow}, app in front: {before} -> {now}";
-            if (IsKeyWindow && before == now) Report.Ok(line); else Report.Fail(line);
+            if (IsKeyWindow) Report.Ok(line); else Report.Fail(line);
         });
     }
 
     private void Close(string how)
     {
         OrderOut(null);
+        NSApplication.SharedApplication.Hide(this); // macOS activates the app that was in front before
         NSTimer.CreateScheduledTimer(0.3, _ => Report.Info($"New task closed ({how}); app in front: {FrontApp()}. Type a letter: does it land there?"));
     }
 

@@ -3,9 +3,9 @@
 Builds, signs and starts the macOS prototype (spec/SPEC-macOS.md, P1): a sandboxed menu bar app with ds inside it.
 
 .DESCRIPTION
-Run it on a Mac; DEVELOPMENT.md, "Developing on macOS", has the setup. The result is artifacts/poc/<runtime>/DoableStackPoc.app.
--Runtime chooses how the app is compiled. NativeAot is the one expected to work. CoreClr, the ordinary .NET runtime, is
-reported to abort in the sandbox, and is here to find out whether that is true for this kind of app.
+Run it on a Mac; DEVELOPMENT.md, "Developing on macOS", has the setup. The result is ~/Library/Caches/DoableStackPoc/<runtime>/DoableStackPoc.app.
+-Runtime chooses how the app is compiled. NativeAot is the one the app will ship with (spec/SPEC-macOS.md, §10). CoreClr,
+the ordinary .NET runtime, was reported to abort in the sandbox; on macOS 27.3 it runs too (§8.1).
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
@@ -31,7 +31,9 @@ function Invoke-Tool([string] $What, [scriptblock] $Command)
 }
 
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
-$out = "$root/artifacts/poc/$Runtime"
+# On the Mac's own disk, also when the repository is on a network share: codesign refuses a bundle on SMB, which keeps
+# Finder information beside every file ("resource fork, Finder information, or similar detritus not allowed").
+$out = "$HOME/Library/Caches/DoableStackPoc/$Runtime"
 $app = "$out/DoableStackPoc.app"
 $rid = (uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'
 
@@ -47,8 +49,9 @@ New-Item $out -ItemType Directory | Out-Null
 
 $aot = $Runtime -eq 'NativeAot' ? 'true' : 'false'
 Invoke-Tool 'Building the app' { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$out/bin/" }
-$built = Get-ChildItem "$out/bin" -Recurse -Directory -Filter 'DoableStackPoc.app' | Select-Object -First 1
-if( -not $built ) { throw "No DoableStackPoc.app under $out/bin." }
+# The bundle is named after ApplicationTitle, with a space; the copy gets a name without one.
+$built = Get-ChildItem "$out/bin" -Recurse -Directory -Filter '*.app' | Select-Object -First 1
+if( -not $built ) { throw "No .app under $out/bin." }
 Invoke-Tool 'Copying the app' { ditto $built.FullName $app }
 
 # ds is an app bundle of its own: a sandboxed program needs an Info.plist with a bundle identifier.
@@ -90,8 +93,10 @@ Get-ChildItem "$app/Contents" -Recurse -File -Filter '*.dylib' | ForEach-Object 
 	$file = $_.FullName
 	Invoke-Tool "Signing $file" { codesign --force --sign $Identity $file }
 }
-Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --entitlements "$out/ds.entitlements" $ds }
-Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --entitlements "$out/app.entitlements" $app }
+# The hardened runtime as well, though the App Store does not demand it: it is what restricts JIT code, so a test without
+# it says nothing about CoreClr.
+Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --options runtime --entitlements "$out/ds.entitlements" $ds }
+Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements "$out/app.entitlements" $app }
 Invoke-Tool 'Checking the signature' { codesign --verify --strict --verbose=2 $app }
 
 Write-Host "`nBuilt $app"

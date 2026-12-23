@@ -47,7 +47,9 @@ These can be made and tested on Windows first, before anyone has a Mac.
 
 Measured 2026-12-23 on Linux with `poc/macos/AotCheck`, a real Native AOT build of the shared code: the op log, merge, snapshot, compaction, spool and socket **fail as they are and pass with generated JSON code** **[measured]**. Reflection-based JSON cannot build its converters there. The prototype adds the generated code from outside (`AotJson.cs`); P0 moves it into Infrastructure, together with `SettingsStore`. `device.json` is now written from a named type, with the same contents.
 
-**On a real Mac** (Intel, macOS 26.7.5, .NET SDK 10.0.405, 2026-12-23): 139 of 139 Core tests pass, and every `AotCheck` test passes in a Native AOT build for `osx-x64` **[measured]**. The app itself, the sandbox and arm64 are still untested.
+**On a real Mac** (Intel, macOS 26.7.5, .NET SDK 10.0.405, 2026-12-23): 139 of 139 Core tests pass, and every `AotCheck` test passes in a Native AOT build for `osx-x64` **[measured]**.
+
+**On Apple Silicon** (M1, macOS 27.3.1, Xcode 27.3, .NET SDK 10.0.405 arm64, workload `macos` 27.3.10074, 2026-12-23): the same, in a Native AOT build for `osx-arm64` **[measured]**. The sandboxed app is in §8.1.
 
 ## 3. Prerequisites for a macOS build
 
@@ -152,7 +154,7 @@ A cross-platform .NET UI toolkit with its own drawing, in the same style as the 
 Microsoft's `net10.0-macos` binds the Apple frameworks to C#. It is a real AppKit app, with windows built in code, written in C#.
 
 - **For:** native controls and behaviour; every API above is available directly (the shortcut call through P/Invoke); calls Core in the same process with no bridge; one language and one debugger; matches the "windows in code, no XAML" rule.
-- **Against:** Xcode and workload versions move in lockstep, so an Xcode update can stop the build. **The ordinary .NET runtime is [reported to abort in the sandbox](https://github.com/AvaloniaUI/Avalonia/issues/6529)** as soon as AppKit starts, with .NET 10 too, while Native AOT works and has passed App Review. So the app must be built with Native AOT, unless P1 shows that this kind of app is not affected (option A has the same limit). Microsoft's App Store guide covers Mac Catalyst rather than this kind of app **[verify]**. Smaller community, so examples must be translated from Swift. Builds only on macOS (a Mac or a GitHub runner). The code is Mac-only.
+- **Against:** Xcode and workload versions move in lockstep, so an Xcode update can stop the build. The ordinary .NET runtime was [reported to abort in the sandbox](https://github.com/AvaloniaUI/Avalonia/issues/6529) as soon as AppKit starts. **P1 did not reproduce that**: the CoreCLR build runs sandboxed, with and without the hardened runtime, given `com.apple.security.cs.allow-jit` **[measured]** (§8.1). The app ships with **Native AOT** all the same (§10, item 10). The binding has at least one wrongly typed parameter: `NSControl.SendActionOn` takes an `NSEventType` where AppKit wants an event mask, and the wrong value compiles **[measured]**. Microsoft's App Store guide covers Mac Catalyst rather than this kind of app **[verify]**. Smaller community, so examples must be translated from Swift. Builds only on macOS (a Mac or a GitHub runner). The code is Mac-only.
 
 ### C. Swift or Objective-C app with the C# code as a native library
 
@@ -202,26 +204,28 @@ Swift for everything, including the stack rules, op log, merge and compaction.
 
 The sandbox shuts the app out of every folder the user has not picked, so SPEC §6.2's automatic detection is not possible here.
 
-- **First start asks for the folder.** An open dialog, starting at `~/Library/CloudStorage` where macOS keeps OneDrive (`OneDrive-Personal`, `OneDrive-<organisation>`; **[verify]**). The user picks the existing `Apps/DoableStack` folder, or the OneDrive folder on a first device. The app stores a *security-scoped bookmark*, so it asks only once.
+- **First start asks for the folder**, in **iCloud Drive or OneDrive** (§10, item 11). An open dialog; macOS keeps OneDrive in `~/Library/CloudStorage/OneDrive-Personal` (`OneDrive-<organisation>` for a work account) **[measured]** and iCloud Drive in `~/Library/Mobile Documents/com~apple~CloudDocs`, and the dialog's sidebar shows both. The user picks the existing `Apps/DoableStack` folder, or the cloud folder on a first device. The app stores a *security-scoped bookmark*, so it asks only once: it reopened both clouds' folders after a restart without asking **[measured]**.
+- **iCloud Drive** works as well as OneDrive on the Mac (§8.1) and is what Mac users expect. A stack shared with a Windows PC needs the same cloud on both: OneDrive, or iCloud for Windows, which the Windows app has not been tried with.
 - **"Only on this Mac"** is the other choice, and stores the stack in the app's container.
 - If the bookmark stops working, say so and ask again. **Never fall back silently to a local stack.**
 - **Keep on this device:** the Windows file attributes do nothing here, and OneDrive's [command-line pin](https://learn.microsoft.com/en-us/sharepoint/files-on-demand-mac) is not for a sandboxed app. Ask the user to choose *Always Keep on This Device* in Finder.
 - **Online-only files:** reading one may block while it downloads. Read off the UI thread.
-- **File events** in a picked cloud folder: **[verify]**. The 60 s poll is the fallback.
+- **File events** in a picked cloud folder arrive, for OneDrive and iCloud Drive, also for files written on another device **[measured]**. The 60 s poll stays as the fallback.
 - **Settings and window positions** live in the app's container; the spool and socket in the app group container.
 
 ### 5.2 Menu bar, panel and popup
 
 - No Dock icon (`LSUIElement`). Left-click toggles the panel, right-click opens the menu.
 - The menu bar can hide icons behind the notch or when it is full, so the shortcuts and `/exit` must be enough without it (the same rule as for the Windows tray).
-- New task is a **non-activating panel**: the previous app stays active, so there is no focus to give back.
+- ~~New task is a **non-activating panel**: the previous app stays active, so there is no focus to give back.~~ *Superseded 2026-12-23 (§10, item 12)*: a non-activating panel took the keys, but when it closed Terminal's window did not get them back, not even after an explicit cooperative activation; BBEdit did **[measured]**.
+- New task **activates the app while it is open and hides the app when it closes**; macOS then activates the previous app and gives its window the keys. It works in a normal and a full-screen window of Terminal and BBEdit, with no flicker or change of Space **[measured]**. The panel joins all Spaces and is a full-screen auxiliary, so it opens over a full-screen app.
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
 
 ### 5.3 Global shortcuts
 
 The Windows defaults do not translate: `⇧⌘Q` logs out, `⌃⌘Q` locks the screen, and `⌥` with a letter types characters. `⌃⌥` is VoiceOver's own modifier. macOS 15 was also [reported to refuse](https://developer.apple.com/forums/thread/763878) shortcuts that use only Option and Shift.
 
-Proposal: **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack **[verify]**. A failed registration is reported visibly, as on Windows.
+Proposal: **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack. Both register in the sandbox with no permission prompt and arrive while another app is in front, also a full-screen one **[measured]**. A failed registration is reported visibly, as on Windows.
 
 ### 5.4 Window context
 
@@ -231,7 +235,7 @@ The app records only the **name of the app in front**, which a developer with a 
 
 This is the largest unknown after the sandbox itself.
 
-- `ds` ships inside the app bundle and must be **sandboxed too**, with its own bundle identifier and the same app group. It then reaches the app's socket and the spool in the group container. Each part is documented or reported to work; no example of the whole combination was found **[verify]**.
+- `ds` ships inside the app bundle and must be **sandboxed too**, with its own bundle identifier and the same app group. It then reaches the app's socket and the spool in the group container. The whole combination works: `ds stack`, `ds add`, the spool while the app is closed, `ds` through a symbolic link, and `ds mcp` from Claude Code, with no permission prompt **[measured]** (§8.1). Programs outside the group cannot read its folder: a `ls` from Terminal was refused, and macOS showed *Data Access Blocked* for Terminal. So the spool cannot be inspected by hand; the app's own report has to say what it found.
 - **The app may not install anything in shared locations** (guideline 2.4.5), so there is no *Install command-line tool* button. Claude Code gets the full path instead, which Settings shows with a Copy button:
 
   ```
@@ -310,6 +314,26 @@ Use a short-lived branch per milestone and merge often. Shared-code changes (P0)
 
 During P1, use a **test folder**, never the real stack.
 
+### 8.1 P1 results (2026-12-23)
+
+iMac M1 (iMac21,1), macOS 27.3.1, Xcode 27.3 (27C47), .NET SDK 10.0.405 arm64, workload `macos` 27.3.10074, an Apple Development certificate of a free account (no provisioning profile), built with `poc/macos/Build-Poc.ps1`. Signed with the App Sandbox and, after the first round, the hardened runtime.
+
+| | Test | Native AOT | CoreCLR |
+|---|---|---|---|
+| 1 | Starts sandboxed, AppKit starts | Pass | Pass, also with the hardened runtime (`cs.allow-jit`) |
+| 2 | Status item: left-click toggles the window, right-click opens the menu | Pass after a fix (§4 B, `SendActionOn`) | |
+| 3 | New task over another app, keys back afterwards | Pass after a redesign (§5.2) | |
+| 4 | `⌘V` in New task | Pass | |
+| 5 | Pick a test folder in iCloud Drive and in OneDrive; storage opens | Pass, both | Pass (OneDrive) |
+| 6 | Restart: the folder reopens without asking, tasks are back | Pass, both | Pass |
+| 7 | A file added on the web or another computer: changed, with a file event | Pass, both | |
+| 8 | `ds add`, `ds stack`; no permission prompt | Pass | Pass (`ds stack`) |
+| 9 | App closed: `ds add` spools; the next start takes it | Pass | |
+| 10 | `ds` through a symbolic link | Pass | |
+| 11 | `claude mcp add … ds mcp`: Claude Code reads the stack | Pass | |
+
+Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight, which needs the paid Apple Developer Program.
+
 ## 9. Risks
 
 | Risk | Answer |
@@ -333,3 +357,6 @@ During P1, use a **test folder**, never the real stack.
 7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
 8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
 9. **Licence** *(Open; drafted 2026-12-23)*: keep GPLv3 and add an App Store permission (§6.1): `LICENSE-APP-STORE.md`, with the contribution rule in `DEVELOPMENT.md`. Awaiting approval of the text. To be settled before the first upload and before accepting any outside contribution.
+10. **Runtime** *(Resolved 2026-12-23)*: **Native AOT**. P1 found that CoreCLR runs in the sandbox too (§8.1), but Native AOT gives the smaller download, the ten times faster start and no JIT entitlement to explain in App Review. It needs the generated JSON code of §2.2.
+11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
+12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.

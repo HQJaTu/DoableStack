@@ -40,7 +40,9 @@ internal sealed class AppDelegate : NSApplicationDelegate
     {
         _icon = NSStatusBar.SystemStatusBar.CreateStatusItem(NSStatusItemLength.Variable);
         _icon.Button!.Title = "DS";
-        _icon.Button.SendActionOn(NSEventType.LeftMouseUp | NSEventType.RightMouseUp);
+        // AppKit takes a mask here, but the binding types it as NSEventType: LeftMouseUp | RightMouseUp as types is 6, which
+        // as a mask means left down and left up, so a left-click fired twice and a right-click never.
+        _icon.Button.SendActionOn((NSEventType)(ulong)(NSEventMask.LeftMouseUp | NSEventMask.RightMouseUp));
         _icon.Button.Activated += (_, _) => OnIconClick();
         _menu = new NSMenu();
         _menu.AddItem(new NSMenuItem("New task", (_, _) => _capture.Open()));

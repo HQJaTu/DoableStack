@@ -141,7 +141,9 @@ These first commands go in Terminal, because PowerShell is not there yet.
 6. **A signing certificate:** Xcode → Settings → Accounts → add your Apple Account → *Manage Certificates* → **+** → *Apple Development*. A free account is enough here. Check it with `security find-identity -v -p codesigning`.
 7. **OneDrive**, signed in, with an empty folder for tests called `DoableStack-poc`. **Never use the real `Apps/DoableStack` folder**; the prototype refuses a folder without "poc" in its name.
 
-8. **A clone on the Mac's own disk**, for example `~/src/DoableStack`. Do not build or use Git in a folder shared over the network: the Mac can see old file sizes there, which makes Git report a damaged repository.
+8. **The repository** can be a clone on the Mac's own disk or on an SMB share that other computers use too; `Build-Poc.ps1` signs the app on the local disk either way. On a share, two things to know:
+   - SMB keeps no symbolic links, so Git shows `website/privacy` as changed (`T`, a type change). Never commit that change.
+   - The Mac can see old file sizes there; once this made Git report a damaged repository that was not. If it happens, unmount and mount the share again before repairing anything.
 
 ### 2. Build and run the prototype
 
@@ -155,7 +157,9 @@ dotnet publish poc/macos/AotCheck -r osx-arm64 -o artifacts/aotcheck
 ./poc/macos/Build-Poc.ps1 -Runtime CoreClr -Run
 ```
 
-The last line is expected to fail at start; it tells whether the ordinary .NET runtime works in the sandbox. Quit the first app before it (right-click **DS** in the menu bar → Quit).
+On a network share, give `dotnet test` and `dotnet publish` `--artifacts-path ~/Library/Caches/DoableStackBuild`: the `bin` and `obj` folders there are shared with the other computers' builds, and the test run aborted on them.
+
+The last line builds the same app with the ordinary .NET runtime, which was reported to abort in the sandbox; on macOS 27.3 it runs (SPEC-macOS §8.1). The app ships with Native AOT. Quit the first app before it (right-click **DS** in the menu bar → Quit).
 
 ### 3. What to test
 
@@ -167,7 +171,7 @@ The app's window lists what it finds, `OK` or `FAIL`; **Copy report** copies it.
 | 2 | Left-click and right-click **DS** | The window toggles; the menu opens |
 | 3 | Put the cursor in TextEdit, press `⌃⌥⌘N`, type, press Enter, go on typing | The task is added, and the typing goes on in TextEdit without a click. Also with a full-screen app |
 | 4 | `⌘V` in the New task box | Pastes |
-| 5 | *Choose test folder…*: the OneDrive test folder | `Shared storage opened`; an ops file appears in OneDrive on the web |
+| 5 | *Choose test folder…*: a `DoableStack-poc` folder in iCloud Drive or OneDrive (not inside `Apps`) | `Shared storage opened`; an ops file appears in the folder on the web |
 | 6 | Quit and start again | `Remembered folder opened without asking`, and the tasks are back |
 | 7 | Add a small file to the test folder on another device or on the web | `Changed file`, **with** a file event. Note how long it took |
 | 8 | `ds`, with the path the script printed: `& $ds add "From ds"`, then `& $ds stack` | The task is in the window. No permission prompt |
@@ -175,7 +179,7 @@ The app's window lists what it finds, `OK` or `FAIL`; **Copy report** copies it.
 | 10 | `New-Item -ItemType SymbolicLink -Path ~/ds-poc -Target $ds`, then `~/ds-poc stack` | Works through a link too |
 | 11 | `claude mcp add doablestack-poc -- $ds mcp`, then ask Claude Code what is on the stack | It reads the prototype's stack. Afterwards: `claude mcp remove doablestack-poc` |
 
-For 8 to 11, first: `$ds = "$PWD/artifacts/poc/NativeAot/DoableStackPoc.app/Contents/Helpers/ds.app/Contents/MacOS/ds"`.
+For 8 to 11, first: `$ds = "$HOME/Library/Caches/DoableStackPoc/NativeAot/DoableStackPoc.app/Contents/Helpers/ds.app/Contents/MacOS/ds"`. The script builds the app there, on the Mac's own disk, because `codesign` refuses a bundle on a network share.
 
 When these pass, the next step is an upload to TestFlight, which needs the paid Apple Developer Program.
 

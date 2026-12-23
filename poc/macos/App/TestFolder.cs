@@ -36,9 +36,10 @@ internal sealed class TestFolder(WorkStack stack)
         dialog.CanChooseDirectories = true;
         dialog.CanChooseFiles = false;
         dialog.CanCreateDirectories = true;
-        dialog.Message = "Choose a TEST folder inside OneDrive. Its name must contain \"poc\".";
-        // Inside the sandbox the home folder is the app's container, so the real one is named by hand.
-        dialog.DirectoryUrl = NSUrl.FromFilename($"/Users/{Environment.UserName}/Library/CloudStorage");
+        dialog.Message = "Choose a TEST folder in iCloud Drive or OneDrive. Its name must contain \"poc\".";
+        // Inside the sandbox the home folder is the app's container, so the real one is named by hand. iCloud Drive and
+        // OneDrive (Locations) are both in the dialog's sidebar, so it starts at neither.
+        dialog.DirectoryUrl = NSUrl.FromFilename($"/Users/{Environment.UserName}");
         NSApplication.SharedApplication.Activate();
         if (dialog.RunModal() != (nint)(long)NSModalResponse.OK || dialog.Url is not { } url) return;
 
