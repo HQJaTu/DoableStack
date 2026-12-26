@@ -6,23 +6,32 @@ Builds, signs and starts the macOS prototype (spec/SPEC-macOS.md, P1): a sandbox
 Run it on a Mac; DEVELOPMENT.md, "Developing on macOS", has the setup. The result is ~/Library/Caches/DoableStackPoc/<runtime>/DoableStackPoc.app.
 -Runtime chooses how the app is compiled. NativeAot is the one the app will ship with (spec/SPEC-macOS.md, §10). CoreClr,
 the ordinary .NET runtime, was reported to abort in the sandbox; on macOS 27.3 it runs too (§8.1).
+-Universal builds for Arm64 and Intel and merges the two into one app, in ~/Library/Caches/DoableStackPoc/NativeAot-universal,
+with a zip of it in artifacts/ for the other Mac. It needs a Mac with Apple silicon.
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Runtime CoreClr -Run
+
+.EXAMPLE
+./poc/macos/Build-Poc.ps1 -Universal -Run
 #>
 [CmdletBinding()]
 param(
 	[ValidateSet('NativeAot', 'CoreClr')] [string] $Runtime = 'NativeAot',
 	# Start of the signing certificate's name in the keychain.
 	[string] $Identity = 'Apple Development',
+	# One app for Arm64 and Intel.
+	[switch] $Universal,
 	[switch] $Run
 )
 
 $ErrorActionPreference = 'Stop'
 if( -not $IsMacOS ) { throw 'This runs only on macOS.' }
+if( $Universal -and $Runtime -ne 'NativeAot' ) { throw '-Universal is for NativeAot only: that is what the app ships with.' }
+if( $Universal -and (uname -m) -ne 'arm64' ) { throw '-Universal needs a Mac with Apple silicon, and a PowerShell that does not run under Rosetta.' }
 
 function Invoke-Tool([string] $What, [scriptblock] $Command)
 {
@@ -30,12 +39,45 @@ function Invoke-Tool([string] $What, [scriptblock] $Command)
 	if( $LASTEXITCODE ) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
 
+# The processors a program or library is built for; nothing if the file is neither.
+function Get-Archs([string] $File)
+{
+	if( (file -b $File) -notmatch 'Mach-O' ) { return }
+	(Invoke-Tool "Reading $File" { lipo -archs $File }).Trim() -split '\s+'
+}
+
+# Adds the Intel code of every program and library under $Intel to the same file under $Arm.
+function Merge-Intel([string] $Arm, [string] $Intel)
+{
+	$names = { param($folder) Get-ChildItem $folder -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($folder, $_.FullName) } | Sort-Object }
+	$different = Compare-Object @(& $names $Arm) @(& $names $Intel)
+	if( $different ) { throw "The Arm64 and Intel builds do not have the same files:`n$($different | Out-String)" }
+	foreach( $name in & $names $Arm )
+	{
+		$archs = @(Get-Archs "$Arm/$name")
+		if( -not $archs -or $archs -contains 'x86_64' ) { continue } # not code, or built for both already
+		Invoke-Tool "Merging $name" { lipo -create "$Arm/$name" "$Intel/$name" -output "$Arm/$name.both" }
+		Invoke-Tool "Replacing $name" { mv "$Arm/$name.both" "$Arm/$name" }
+		Invoke-Tool "Making $name executable" { chmod 755 "$Arm/$name" }
+	}
+}
+
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
+# A dotnet command sees only the SDKs in its own folder, so Homebrew's .NET 11, when it comes first on the PATH, does not
+# find the .NET 10 that global.json asks for. Microsoft's installer uses this folder. It stays first in this PowerShell window.
+$microsoft = '/usr/local/share/dotnet'
+if( Test-Path "$microsoft/dotnet" ) { $env:PATH = "${microsoft}:$env:PATH"; $env:DOTNET_ROOT = $microsoft }
+$sdk = dotnet --version # looks for global.json from the current folder up, as the builds below do
+if( $LASTEXITCODE -or "$sdk" -notmatch '^10\.' )
+{
+	throw "This needs the .NET 10 SDK, but $((Get-Command dotnet).Source) gives '$sdk'. Run the script from the repository, and see DEVELOPMENT.md, 'Developing on macOS'."
+}
 # On the Mac's own disk, also when the repository is on a network share: codesign refuses a bundle on SMB, which keeps
 # Finder information beside every file ("resource fork, Finder information, or similar detritus not allowed").
-$out = "$HOME/Library/Caches/DoableStackPoc/$Runtime"
+$name = $Universal ? "$Runtime-universal" : $Runtime
+$out = "$HOME/Library/Caches/DoableStackPoc/$name"
 $app = "$out/DoableStackPoc.app"
-$rid = (uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'
+$rids = @($Universal ? @('osx-arm64', 'osx-x64') : ((uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'))
 
 # The team id is the certificate's OU. The code in brackets after the certificate's name is something else.
 $pem = security find-certificate -c $Identity -p
@@ -51,19 +93,27 @@ $aot = $Runtime -eq 'NativeAot' ? 'true' : 'false'
 # The compiled program must be built under the repository: with the output outside the project folder, the macOS 26.5 workload
 # (Intel, Native AOT) joins the project folder and the output path into one garbled path, and strip cannot find the program.
 # The copy below, and the signing, happen on the Mac's own disk as before.
-$bin = "$root/artifacts/pocbin/$Runtime"
+$bin = "$root/artifacts/pocbin/$name"
 if( Test-Path $bin ) { Remove-Item $bin -Recurse -Force }
-Invoke-Tool 'Building the app' { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$bin/" }
-# The bundle is named after ApplicationTitle, with a space; the copy gets a name without one.
-$built = Get-ChildItem $bin -Recurse -Directory -Filter '*.app' | Select-Object -First 1
-if( -not $built ) { throw "No .app under $bin." }
-Invoke-Tool 'Copying the app' { ditto $built.FullName $app }
+foreach( $rid in $rids )
+{
+	Invoke-Tool "Building the app for $rid" { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$bin/$rid/" }
+	# The bundle is named after ApplicationTitle, with a space; the copy gets a name without one.
+	$built = Get-ChildItem "$bin/$rid" -Recurse -Directory -Filter '*.app' | Select-Object -First 1
+	if( -not $built ) { throw "No .app under $bin/$rid." }
+	Invoke-Tool 'Copying the app' { ditto $built.FullName "$out/$rid/DoableStackPoc.app" }
+	Invoke-Tool "Building ds for $rid" { dotnet publish "$PSScriptRoot/Ds" -c Release -r $rid -o "$out/$rid/ds" }
+}
+if( $Universal ) { Merge-Intel "$out/osx-arm64/DoableStackPoc.app" "$out/osx-x64/DoableStackPoc.app" }
+Invoke-Tool 'Copying the app' { ditto "$out/$($rids[0])/DoableStackPoc.app" $app }
 
 # ds is an app bundle of its own: a sandboxed program needs an Info.plist with a bundle identifier.
 $ds = "$app/Contents/Helpers/ds.app"
-Invoke-Tool 'Building ds' { dotnet publish "$PSScriptRoot/Ds" -c Release -r $rid -o "$out/ds" }
 New-Item "$ds/Contents/MacOS" -ItemType Directory -Force | Out-Null
-Copy-Item "$out/ds/ds" "$ds/Contents/MacOS/ds"
+$parts = $rids | ForEach-Object { "$out/$_/ds/ds" }
+if( $Universal ) { Invoke-Tool 'Merging ds' { lipo -create $parts -output "$ds/Contents/MacOS/ds" } }
+else { Copy-Item $parts "$ds/Contents/MacOS/ds" }
+Invoke-Tool 'Making ds executable' { chmod 755 "$ds/Contents/MacOS/ds" }
 Copy-Item "$PSScriptRoot/Ds/Info.plist" "$ds/Contents/Info.plist"
 
 foreach( $bundle in $app, $ds )
@@ -91,7 +141,7 @@ $($flags -join "`n")
 $appKeys = @('app-sandbox', 'files.user-selected.read-write', 'files.bookmarks.app-scope')
 if( $Runtime -eq 'CoreClr' ) { $appKeys += 'cs.allow-jit' }
 New-Entitlements "$out/app.entitlements" $appKeys
-New-Entitlements "$out/ds.entitlements" @('app-sandbox', 'cs.allow-jit')
+New-Entitlements "$out/ds.entitlements" @('app-sandbox') # always Native AOT, so no JIT
 
 # From the inside out: a bundle's signature covers what is in it.
 Get-ChildItem "$app/Contents" -Recurse -File -Filter '*.dylib' | ForEach-Object {
@@ -104,7 +154,21 @@ Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --options runtime -
 Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements "$out/app.entitlements" $app }
 Invoke-Tool 'Checking the signature' { codesign --verify --strict --verbose=2 $app }
 
-Write-Host "`nBuilt $app"
+if( $Universal )
+{
+	# One file for one processor only would start on this Mac and fail on the other.
+	foreach( $file in Get-ChildItem "$app/Contents" -Recurse -File )
+	{
+		$archs = @(Get-Archs $file.FullName)
+		if( $archs -and ($archs -notcontains 'arm64' -or $archs -notcontains 'x86_64') ) { throw "$($file.FullName) is only for $archs." }
+	}
+	# A zip, because a bundle copied over a network share can lose its signature.
+	$zip = "$root/artifacts/DoableStackPoc-universal.zip"
+	Invoke-Tool 'Packing the app' { ditto -c -k --keepParent $app $zip }
+	Write-Host "`nFor the other Mac: $zip"
+}
+
+Write-Host "`nBuilt $app ($($rids -join ', '))"
 Write-Host "ds:   $ds/Contents/MacOS/ds"
 if( -not $Run ) { return }
 

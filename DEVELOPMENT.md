@@ -123,7 +123,14 @@ These first commands go in Terminal, because PowerShell is not there yet.
    xcodebuild -version
    ```
 
-3. **.NET 10 SDK**, the Arm64 installer from <https://dotnet.microsoft.com/download/dotnet/10.0>. Open a new Terminal window afterwards. Take 10.0.405 or a later 10.0.4xx. `global.json` keeps the repository on .NET 10, so a newer .NET beside it does no harm, but Homebrew's `dotnet` can come first on the PATH: `dotnet --version` in the repository must say 10.0.4xx.
+3. **.NET 10 SDK**, the Arm64 installer from <https://dotnet.microsoft.com/download/dotnet/10.0>. Open a new Terminal window afterwards. Take 10.0.405 or a later 10.0.4xx. `global.json` keeps the repository on .NET 10, so a newer .NET beside it does no harm, but a `dotnet` command sees only the SDKs in its own folder. If Homebrew's comes first on the PATH, it does not find .NET 10, and installing .NET 10 again does not help. `dotnet --version` in the repository must say 10.0.4xx; if not, put Microsoft's first, in PowerShell:
+
+   ```powershell
+   $env:PATH = "/usr/local/share/dotnet:$env:PATH"
+   $env:DOTNET_ROOT = "/usr/local/share/dotnet"
+   ```
+
+   That is for the open window only. `Build-Poc.ps1` does it by itself.
 4. **The macOS workload**, the version that belongs to Xcode 27.3:
 
    ```sh

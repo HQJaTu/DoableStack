@@ -6,9 +6,8 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>ds</AssemblyName>
     <RootNamespace>DoableStack.Poc</RootNamespace>
-    <!-- One file: every extra library in the bundle would need a signature of its own. -->
-    <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained>true</SelfContained>
+    <!-- One small file, like the app: every extra library in the bundle would need a signature of its own. -->
+    <PublishAot>true</PublishAot>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../src/DoableStack.Cli/DsMcpTools.cs" Link="DsMcpTools.cs" />
