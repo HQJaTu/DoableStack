@@ -66,7 +66,9 @@ internal sealed class TestFolder(WorkStack stack)
         try
         {
             if (StorageResolver.CheckWritable(root) is { } problem) { Report.Fail($"Folder is not writable: {problem}"); return; }
-            _storage = QueueStorage.Open(stack, new StorageLocation(root, StorageKind.Custom, "PoC"), "MacPoC",
+            var device = DeviceName.Get();
+            Report.Info($"Device name: {device}");
+            _storage = QueueStorage.Open(stack, new StorageLocation(root, StorageKind.Custom, "PoC"), device,
                 post: a => NSApplication.SharedApplication.BeginInvokeOnMainThread(a));
             _storage.Problem += m => Report.Fail($"Saving: {m}");
             Report.Ok($"Shared storage opened: {stack.Inbox.Count} in the Inbox, {stack.Levels.Count} levels");

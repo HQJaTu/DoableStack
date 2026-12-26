@@ -70,7 +70,8 @@ Options are described in §4.
 
 ### 3.2 Hardware and operating system
 
-- [ ] **A Mac with Apple silicon.** Xcode 27 no longer runs on Intel Macs (third-party sources). 16 GB memory and 50 GB of free disk are comfortable (a recommendation, not a stated minimum).
+- [ ] **A Mac with Apple silicon.** Xcode 27 no longer runs on Intel Macs (third-party sources). 16 GB memory and 50 GB of free disk are comfortable (a recommendation, not a stated minimum). It builds the release for both processors.
+- [ ] **An Intel Mac with macOS 26**, to test every release on (§10, item 5). It can also build the prototype, with Xcode 26 (`DEVELOPMENT.md`).
 - [ ] **macOS 26.6 (Tahoe) or later**, which Xcode 27 to 27.3 require ([Apple](https://developer.apple.com/support/xcode/)).
 - [ ] Administrator rights on that Mac, for Xcode and its licence.
 - [ ] A **second Mac or a clean user account** for testing installs: Gatekeeper and permission prompts behave differently where the app was built.
@@ -212,6 +213,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - **Online-only files:** reading one may block while it downloads. Read off the UI thread.
 - **File events** in a picked cloud folder arrive, for OneDrive and iCloud Drive, also for files written on another device **[measured]**. The 60 s poll stays as the fallback.
 - **Settings and window positions** live in the app's container; the spool and socket in the app group container.
+- **The device's name** (its folder under `devices`) is made once and kept in the app's container: the Mac's `LocalHostName` and six random characters. Never `Environment.MachineName`, as on Windows: without a fixed host name, macOS takes that from the network (`dhcp15` **[measured]**), so it can change, or later belong to another Mac, and two Macs would then write one op file. Not solved: a Mac set up from another one's backup may copy the saved name **[verify]** (§10, item 13).
 
 ### 5.2 Menu bar, panel and popup
 
@@ -260,8 +262,8 @@ This is the largest unknown after the sandbox itself.
 
 - **TestFlight** gives test builds to others before release.
 - **A notarized `.dmg` on GitHub** can be added later from the same code. It is not part of the first release.
-- **Minimum macOS: 15.** The .NET 10 [support list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) covers 15, 26 and 27.
-- **Arm64 only at first.** Intel support means a second build and an Intel Mac to test on.
+- **Minimum macOS: 15.** The .NET 10 [support list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) covers 15, 26 and 27. Tested so far: 26 (Intel) and 27 (Apple silicon), §8.1.
+- **Processor: Arm64 and Intel, from the first release** (§10, item 5). Intel support means a second build, merged into one app, and an Intel Mac to test each release on. `ds` is a single file with the ordinary .NET runtime; whether two of those can be merged is **[verify]**.
 - **Version:** the same tag as Windows. The upload to App Store Connect is a workflow run by hand with the tag, like *Store MSIX*.
 
 ### 6.1 Licence: GPLv3 and the App Store
@@ -308,9 +310,9 @@ Use a short-lived branch per milestone and merge often. Shared-code changes (P0)
 | | Content | Done when |
 |---|---|---|
 | **P0** Shared code | §2.1; a macOS job in CI | All tests pass on Windows **and** a macOS runner; the Windows app is unchanged for the user |
-| **P1** Prototype | **Sandboxed**: status item, both shortcuts, non-activating popup, a picked OneDrive test folder, `ds` over the app group; upload to TestFlight | Every **[verify]** is answered, TestFlight accepts the build, and the option is confirmed or changed |
+| **P1** Prototype | **Sandboxed**: status item, both shortcuts, non-activating popup, a picked OneDrive test folder, `ds` over the app group; one app for Arm64 and Intel; upload to TestFlight | Every **[verify]** is answered, TestFlight accepts the build, and the option is confirmed or changed |
 | **P2** Daily use | Panel, New task, Undo, Settings, shared storage, `ds` | A Mac and a PC share one stack for two weeks without a lost or duplicated task |
-| **P3** Release | Icon, start at login, licence permission, store listing, documents, privacy policy (`PRIVACY.md` §3 names only Windows folders) | Approved and installed from the Mac App Store on a clean Mac |
+| **P3** Release | Icon, start at login, licence permission, store listing, documents, privacy policy (`PRIVACY.md` §3 names only Windows folders) | Approved and installed from the Mac App Store on a clean Mac, Apple silicon and Intel |
 
 During P1, use a **test folder**, never the real stack.
 
@@ -332,7 +334,19 @@ iMac M1 (iMac21,1), macOS 27.3.1, Xcode 27.3 (27C47), .NET SDK 10.0.405 arm64, w
 | 10 | `ds` through a symbolic link | Pass | |
 | 11 | `claude mcp add … ds mcp`: Claude Code reads the stack | Pass | |
 
-Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight, which needs the paid Apple Developer Program.
+Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight. The user joined the paid Apple Developer Program on 2026-12-26. Its team id may differ from the free account's, which would change the certificate and the app group's name.
+
+**On an Intel Mac** (MacBookPro16,1, macOS 26.7.5, Xcode 26.5, .NET SDK 10.0.405 x64, workload `macos` 26.5.10284, the same certificate, 2026-12-23): tests 1 to 10 pass with Native AOT, in iCloud Drive. OneDrive was not tried there.
+
+- Test 11 passed at protocol level only: `ds mcp` listed its 11 tools and returned the stack, but was not added to Claude Code.
+- CoreCLR also starts in the sandbox; only the start was tried.
+- The Native AOT bundle is 81 MB. AppKit starts in about 70 ms, with CoreCLR in about 740 ms.
+- A file created on the M1 was on the Intel Mac's disk after about 4 s (one sample). The prototype logged it 4.7 s later because it reports changes from a 5 s timer (`TestFolder.Compare`), so this says nothing about how fast file events arrive.
+- The build needed one change: with its output outside the repository, the Native AOT step wrote the program to a garbled path. `Build-Poc.ps1` now compiles under `artifacts/pocbin` and still signs on the Mac's own disk. Whether Intel, workload 26.5 or the network share causes it is not known. The changed script works on the M1 too.
+
+**Two Macs on one folder** (the same two Macs, iCloud Drive, 2026-12-26): pass. A task added on each Mac was listed on both, once each, and still there after a restart of the app on the M1. Both had claimed number 8; after the merge both Macs showed the same T8 and T9. One sample each way: about 4 s from the M1 to the Intel Mac, 20 to 23 s back.
+
+**The device's name:** `Environment.MachineName` returned `dhcp15` on the Intel Mac, a name from the network. The prototype now makes its own name (§5.1); on the Intel Mac it stayed the same after a restart and a rebuild. Not yet run on the M1.
 
 ## 9. Risks
 
@@ -352,7 +366,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 2. **UI technology** *(Open)*: §4. Recommended: B, .NET for macOS with AppKit.
 3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
 4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
-5. **Minimum macOS and processor** *(Open)*: recommended: macOS 15, Arm64 only.
+5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. Condition: the combined app works, `ds` included (§6). Every release is tested on an Intel Mac too.
 6. **Default shortcuts** *(Open)*: recommended: `⌃⌥⌘N` and `⌃⌥⌘S`, after testing in P1.
 7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
 8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
@@ -360,3 +374,4 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 10. **Runtime** *(Resolved 2026-12-23)*: **Native AOT**. P1 found that CoreCLR runs in the sandbox too (§8.1), but Native AOT gives the smaller download, the ten times faster start and no JIT entitlement to explain in App Review. It needs the generated JSON code of §2.2.
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
+13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.

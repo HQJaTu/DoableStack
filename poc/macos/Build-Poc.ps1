@@ -48,10 +48,15 @@ if( Test-Path $out ) { Remove-Item $out -Recurse -Force }
 New-Item $out -ItemType Directory | Out-Null
 
 $aot = $Runtime -eq 'NativeAot' ? 'true' : 'false'
-Invoke-Tool 'Building the app' { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$out/bin/" }
+# The compiled program must be built under the repository: with the output outside the project folder, the macOS 26.5 workload
+# (Intel, Native AOT) joins the project folder and the output path into one garbled path, and strip cannot find the program.
+# The copy below, and the signing, happen on the Mac's own disk as before.
+$bin = "$root/artifacts/pocbin/$Runtime"
+if( Test-Path $bin ) { Remove-Item $bin -Recurse -Force }
+Invoke-Tool 'Building the app' { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$bin/" }
 # The bundle is named after ApplicationTitle, with a space; the copy gets a name without one.
-$built = Get-ChildItem "$out/bin" -Recurse -Directory -Filter '*.app' | Select-Object -First 1
-if( -not $built ) { throw "No .app under $out/bin." }
+$built = Get-ChildItem $bin -Recurse -Directory -Filter '*.app' | Select-Object -First 1
+if( -not $built ) { throw "No .app under $bin." }
 Invoke-Tool 'Copying the app' { ditto $built.FullName $app }
 
 # ds is an app bundle of its own: a sandboxed program needs an Info.plist with a bundle identifier.

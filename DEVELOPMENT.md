@@ -114,7 +114,7 @@ The macOS port is at the prototype stage: [spec/SPEC-macOS.md](spec/SPEC-macOS.m
 
 These first commands go in Terminal, because PowerShell is not there yet.
 
-1. **Check the system:** `sw_vers -productVersion` and `uname -m`. You need macOS 26.6 or later and `arm64`, because Xcode 27 needs both.
+1. **Check the system:** `sw_vers -productVersion` and `uname -m`. You need macOS 26.6 or later and `arm64`, because Xcode 27 needs both. An Intel Mac can build and run the prototype too, with Xcode 26 and another workload (step 4).
 2. **Xcode 27.3** from the App Store. Open it once and accept the licence, then:
 
    ```sh
@@ -129,6 +129,8 @@ These first commands go in Terminal, because PowerShell is not there yet.
    ```sh
    sudo dotnet workload install macos --version 10.0.405.2
    ```
+
+   On an Intel Mac, with the x64 SDK: `--version 10.0.301.1` for Xcode 26.5, `10.0.401` for Xcode 26.6.
 
    Xcode and the workload must match. If the build says it needs another Xcode, install that one, or the workload for yours ([list](https://github.com/dotnet/macios/releases)). Turn off automatic updates of Xcode in the App Store's settings.
 5. **PowerShell 7**, as a .NET tool:
