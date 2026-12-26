@@ -263,7 +263,7 @@ This is the largest unknown after the sandbox itself.
 - **TestFlight** gives test builds to others before release.
 - **A notarized `.dmg` on GitHub** can be added later from the same code. It is not part of the first release.
 - **Minimum macOS: 15.** The .NET 10 [support list](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md) covers 15, 26 and 27. Tested so far: 26 (Intel) and 27 (Apple silicon), §8.1.
-- **Processor: Arm64 and Intel, from the first release** (§10, item 5). Intel support means a second build, merged into one app, and an Intel Mac to test each release on. `ds` is a single file with the ordinary .NET runtime; whether two of those can be merged is **[verify]**.
+- **Processor: Arm64 and Intel, from the first release** (§10, item 5). Intel support means a second build, merged into one app, and an Intel Mac to test each release on. One app for both works, with `ds` compiled with Native AOT too **[measured]** (§8.1).
 - **Version:** the same tag as Windows. The upload to App Store Connect is a workflow run by hand with the tag, like *Store MSIX*.
 
 ### 6.1 Licence: GPLv3 and the App Store
@@ -346,7 +346,14 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 
 **Two Macs on one folder** (the same two Macs, iCloud Drive, 2026-12-26): pass. A task added on each Mac was listed on both, once each, and still there after a restart of the app on the M1. Both had claimed number 8; after the merge both Macs showed the same T8 and T9. One sample each way: about 4 s from the M1 to the Intel Mac, 20 to 23 s back.
 
-**The device's name:** `Environment.MachineName` returned `dhcp15` on the Intel Mac, a name from the network. The prototype now makes its own name (§5.1); on the Intel Mac it stayed the same after a restart and a rebuild. Not yet run on the M1.
+**The device's name:** `Environment.MachineName` returned `dhcp15` on the Intel Mac, a name from the network. The prototype now makes its own name (§5.1); it stayed the same after a restart on both Macs, and after a rebuild on the Intel Mac.
+
+**One app for Arm64 and Intel** (2026-12-26): pass. `Build-Poc.ps1 -Universal` built, merged and signed it on the M1, and the same app ran there and on the Intel Mac.
+
+- On both Macs: start in the sandbox, folder reopened, status item, New task with the keys back, `ds`, the spool, and `ds mcp` over stdio (11 tools). macOS showed no warning or prompt. It was signed with a development certificate, not for distribution.
+- Tasks added on both Macs were listed on both, once each: about 4 s from Intel to the M1, 20 to 31 s the other way (one sample each).
+- The app is 43 to 44 MB for both processors, with `ds` in it. AppKit starts in 64 to 69 ms on the M1 and 92 to 97 ms on the Intel Mac.
+- Task numbers clashed again when both Macs added a task before syncing: a task shown as T18 became T19 seconds later. That is the rule of SPEC §10.21, but with iCloud Drive's delay it will be seen more often.
 
 ## 9. Risks
 
@@ -366,7 +373,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 2. **UI technology** *(Open)*: §4. Recommended: B, .NET for macOS with AppKit.
 3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
 4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
-5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. Condition: the combined app works, `ds` included (§6). Every release is tested on an Intel Mac too.
+5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. The condition, that one app works on both with `ds` included, was met the same day (§8.1). Every release is tested on an Intel Mac too.
 6. **Default shortcuts** *(Open)*: recommended: `⌃⌥⌘N` and `⌃⌥⌘S`, after testing in P1.
 7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
 8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
@@ -375,3 +382,4 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
 13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
+14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual.
