@@ -8,6 +8,8 @@ Run it on a Mac; DEVELOPMENT.md, "Developing on macOS", has the setup. The resul
 the ordinary .NET runtime, was reported to abort in the sandbox; on macOS 27.3 it runs too (§8.1).
 -Universal builds for Arm64 and Intel and merges the two into one app, in ~/Library/Caches/DoableStackPoc/NativeAot-universal,
 with a zip of it in artifacts/ for the other Mac. It needs a Mac with Apple silicon.
+-Unsigned leaves out the certificate and the signature, for GitHub. It shows that the app builds; without a signature there is no
+sandbox and no app group, so the result is not for use.
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
@@ -25,12 +27,14 @@ param(
 	[string] $Identity = 'Apple Development',
 	# One app for Arm64 and Intel.
 	[switch] $Universal,
+	[switch] $Unsigned,
 	[switch] $Run
 )
 
 $ErrorActionPreference = 'Stop'
 if( -not $IsMacOS ) { throw 'This runs only on macOS.' }
 if( $Universal -and $Runtime -ne 'NativeAot' ) { throw '-Universal is for NativeAot only: that is what the app ships with.' }
+if( $Unsigned -and $Run ) { throw '-Unsigned builds an app that cannot be tested: leave out -Run.' }
 if( $Universal -and (uname -m) -ne 'arm64' ) { throw '-Universal needs a Mac with Apple silicon, and a PowerShell that does not run under Rosetta.' }
 
 function Invoke-Tool([string] $What, [scriptblock] $Command)
@@ -65,8 +69,9 @@ function Merge-Intel([string] $Arm, [string] $Intel)
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 # A dotnet command sees only the SDKs in its own folder, so Homebrew's .NET 11, when it comes first on the PATH, does not
 # find the .NET 10 that global.json asks for. Microsoft's installer uses this folder. It stays first in this PowerShell window.
+# A dotnet that does find .NET 10 is left alone: on GitHub it is elsewhere, with the macOS workload.
 $microsoft = '/usr/local/share/dotnet'
-if( Test-Path "$microsoft/dotnet" ) { $env:PATH = "${microsoft}:$env:PATH"; $env:DOTNET_ROOT = $microsoft }
+if( "$(dotnet --version 2>$null)" -notmatch '^10\.' -and (Test-Path "$microsoft/dotnet") ) { $env:PATH = "${microsoft}:$env:PATH"; $env:DOTNET_ROOT = $microsoft }
 $sdk = dotnet --version # looks for global.json from the current folder up, as the builds below do
 if( $LASTEXITCODE -or "$sdk" -notmatch '^10\.' )
 {
@@ -80,11 +85,16 @@ $app = "$out/DoableStackPoc.app"
 $rids = @($Universal ? @('osx-arm64', 'osx-x64') : ((uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'))
 
 # The team id is the certificate's OU. The code in brackets after the certificate's name is something else.
-$pem = security find-certificate -c $Identity -p
-if( $LASTEXITCODE ) { throw "No '$Identity' certificate. Xcode -> Settings -> Accounts -> Manage Certificates -> + -> Apple Development." }
-$subject = $pem | openssl x509 -noout -subject
-if( "$subject" -notmatch 'OU\s*=\s*([A-Z0-9]{10})' ) { throw "No team id in the certificate: $subject" }
-$group = "$($Matches[1]).dspoc" # short, because the socket's whole path must fit in 103 bytes
+$team = 'UNSIGNED00'
+if( -not $Unsigned )
+{
+	$pem = security find-certificate -c $Identity -p
+	if( $LASTEXITCODE ) { throw "No '$Identity' certificate. Xcode -> Settings -> Accounts -> Manage Certificates -> + -> Apple Development." }
+	$subject = $pem | openssl x509 -noout -subject
+	if( "$subject" -notmatch 'OU\s*=\s*([A-Z0-9]{10})' ) { throw "No team id in the certificate: $subject" }
+	$team = $Matches[1]
+}
+$group = "$team.dspoc" # short, because the socket's whole path must fit in 103 bytes
 
 if( Test-Path $out ) { Remove-Item $out -Recurse -Force }
 New-Item $out -ItemType Directory | Out-Null
@@ -143,16 +153,19 @@ if( $Runtime -eq 'CoreClr' ) { $appKeys += 'cs.allow-jit' }
 New-Entitlements "$out/app.entitlements" $appKeys
 New-Entitlements "$out/ds.entitlements" @('app-sandbox') # always Native AOT, so no JIT
 
-# From the inside out: a bundle's signature covers what is in it.
-Get-ChildItem "$app/Contents" -Recurse -File -Filter '*.dylib' | ForEach-Object {
-	$file = $_.FullName
-	Invoke-Tool "Signing $file" { codesign --force --sign $Identity $file }
+if( -not $Unsigned )
+{
+	# From the inside out: a bundle's signature covers what is in it.
+	Get-ChildItem "$app/Contents" -Recurse -File -Filter '*.dylib' | ForEach-Object {
+		$file = $_.FullName
+		Invoke-Tool "Signing $file" { codesign --force --sign $Identity $file }
+	}
+	# The hardened runtime as well, though the App Store does not demand it: it is what restricts JIT code, so a test without
+	# it says nothing about CoreClr.
+	Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --options runtime --entitlements "$out/ds.entitlements" $ds }
+	Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements "$out/app.entitlements" $app }
+	Invoke-Tool 'Checking the signature' { codesign --verify --strict --verbose=2 $app }
 }
-# The hardened runtime as well, though the App Store does not demand it: it is what restricts JIT code, so a test without
-# it says nothing about CoreClr.
-Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --options runtime --entitlements "$out/ds.entitlements" $ds }
-Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements "$out/app.entitlements" $app }
-Invoke-Tool 'Checking the signature' { codesign --verify --strict --verbose=2 $app }
 
 if( $Universal )
 {
@@ -163,9 +176,9 @@ if( $Universal )
 		if( $archs -and ($archs -notcontains 'arm64' -or $archs -notcontains 'x86_64') ) { throw "$($file.FullName) is only for $archs." }
 	}
 	# A zip, because a bundle copied over a network share can lose its signature.
-	$zip = "$root/artifacts/DoableStackPoc-universal.zip"
+	$zip = "$root/artifacts/DoableStackPoc-universal$($Unsigned ? '-unsigned' : '').zip"
 	Invoke-Tool 'Packing the app' { ditto -c -k --keepParent $app $zip }
-	Write-Host "`nFor the other Mac: $zip"
+	Write-Host "`nPacked: $zip"
 }
 
 Write-Host "`nBuilt $app ($($rids -join ', '))"

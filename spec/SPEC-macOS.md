@@ -128,10 +128,10 @@ git --version
 
 What it cannot replace is a Mac to *use* the app on: shortcuts, focus, the menu bar, permission prompts and a signed-in OneDrive must be tried by a person. Developing the UI through CI alone would also mean a push and a wait for every small change.
 
-- [ ] A **macOS job in CI**. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
+- [x] A **macOS job in CI**: *Build macOS app* in `ci.yml`, unsigned, on `xcode-27` with Xcode 27.3 and workload 10.0.405.2. It has not run on GitHub yet. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
 - [ ] Release secrets: the certificates as a password-protected `.p12`, its password, the provisioning profile, and an App Store Connect API key for the upload. Only the release workflow gets them.
 - [ ] Decide when the macOS job becomes a **required check** on `main`. Not before it has been stable for a while.
-- [ ] SonarQube Cloud: exclude the Mac shell from coverage, as `DoableStack.App` is.
+- [ ] SonarQube Cloud: exclude the Mac shell from coverage, as `DoableStack.App` is. Done for the prototype (`poc/**`).
 
 ### 3.7 What can be done without a Mac
 
