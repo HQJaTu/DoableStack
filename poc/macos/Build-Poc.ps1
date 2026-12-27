@@ -78,7 +78,7 @@ function Merge-Intel([string] $Arm, [string] $Intel)
 		$archs = @(Get-Archs "$Arm/$name")
 		if( -not $archs -or $archs -contains 'x86_64' ) { continue } # not code, or built for both already
 		Invoke-Tool "Merging $name" { lipo -create "$Arm/$name" "$Intel/$name" -output "$Arm/$name.both" }
-		Invoke-Tool "Replacing $name" { mv "$Arm/$name.both" "$Arm/$name" }
+		Move-Item "$Arm/$name.both" "$Arm/$name" -Force
 		Invoke-Tool "Making $name executable" { chmod 755 "$Arm/$name" }
 	}
 }
