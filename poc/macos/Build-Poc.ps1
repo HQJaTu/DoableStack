@@ -10,6 +10,9 @@ the ordinary .NET runtime, was reported to abort in the sandbox; on macOS 27.3 i
 with a zip of it in artifacts/ for the other Mac. It needs a Mac with Apple silicon.
 -Unsigned leaves out the certificate and the signature, for GitHub. It shows that the app builds; without a signature there is no
 sandbox and no app group, so the result is not for use.
+-Store builds the universal app under the real identifiers (spec/SPEC-macOS.md, §10.15), signs it for the App Store and packs
+it as artifacts/DoableStack-<version>-<build number>.pkg, for TestFlight. Such an app does not start on a Mac before Apple has
+signed it again. testflight.yml runs it; it needs the two distribution certificates and a provisioning profile for each identifier.
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
@@ -28,12 +31,26 @@ param(
 	# One app for Arm64 and Intel.
 	[switch] $Universal,
 	[switch] $Unsigned,
+	[switch] $Store,
+	# For -Store. App Store Connect takes each build number of a version once.
+	[string] $Version = '0.0.1',
+	[string] $BuildNumber = '1',
+	[string] $AppProfile,
+	[string] $DsProfile,
 	[switch] $Run
 )
 
 $ErrorActionPreference = 'Stop'
 if( -not $IsMacOS ) { throw 'This runs only on macOS.' }
 if( $Universal -and $Runtime -ne 'NativeAot' ) { throw '-Universal is for NativeAot only: that is what the app ships with.' }
+if( $Store )
+{
+	if( $Unsigned -or $Run ) { throw '-Store builds a signed package for upload: leave out -Unsigned and -Run.' }
+	if( $Version -notmatch '^\d+\.\d+\.\d+$' -or $BuildNumber -notmatch '^\d+$' ) { throw "Not a version and a build number: '$Version', '$BuildNumber'." }
+	foreach( $file in $AppProfile, $DsProfile ) { if( -not $file -or -not (Test-Path $file) ) { throw "-Store needs -AppProfile and -DsProfile. Not found: '$file'." } }
+	$Universal = $true
+	if( -not $PSBoundParameters.ContainsKey('Identity') ) { $Identity = 'Apple Distribution' }
+}
 if( $Unsigned -and $Run ) { throw '-Unsigned builds an app that cannot be tested: leave out -Run.' }
 if( $Universal -and (uname -m) -ne 'arm64' ) { throw '-Universal needs a Mac with Apple silicon, and a PowerShell that does not run under Rosetta.' }
 
@@ -79,7 +96,7 @@ if( $LASTEXITCODE -or "$sdk" -notmatch '^10\.' )
 }
 # On the Mac's own disk, also when the repository is on a network share: codesign refuses a bundle on SMB, which keeps
 # Finder information beside every file ("resource fork, Finder information, or similar detritus not allowed").
-$name = $Universal ? "$Runtime-universal" : $Runtime
+$name = $Store ? 'Store' : $Universal ? "$Runtime-universal" : $Runtime
 $out = "$HOME/Library/Caches/DoableStackPoc/$name"
 $app = "$out/DoableStackPoc.app"
 $rids = @($Universal ? @('osx-arm64', 'osx-x64') : ((uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'))
@@ -89,7 +106,7 @@ $team = 'UNSIGNED00'
 if( -not $Unsigned )
 {
 	$pem = security find-certificate -c $Identity -p
-	if( $LASTEXITCODE ) { throw "No '$Identity' certificate. Xcode -> Settings -> Accounts -> Manage Certificates -> + -> Apple Development." }
+	if( $LASTEXITCODE ) { throw "No '$Identity' certificate. $($Store ? 'DEVELOPMENT.md, "Uploading to TestFlight".' : 'Xcode -> Settings -> Accounts -> Manage Certificates -> + -> Apple Development.')" }
 	$subject = $pem | openssl x509 -noout -subject
 	if( "$subject" -notmatch 'OU\s*=\s*([A-Z0-9]{10})' ) { throw "No team id in the certificate: $subject" }
 	$team = $Matches[1]
@@ -105,9 +122,11 @@ $aot = $Runtime -eq 'NativeAot' ? 'true' : 'false'
 # The copy below, and the signing, happen on the Mac's own disk as before.
 $bin = "$root/artifacts/pocbin/$name"
 if( Test-Path $bin ) { Remove-Item $bin -Recurse -Force }
+$id = $Store ? 'com.hqcodeshop.doablestack' : 'com.doablestack.poc'
+$identityArgs = $Store ? @("-p:ApplicationId=$id", '-p:ApplicationTitle=DoableStack', "-p:ApplicationDisplayVersion=$Version", "-p:ApplicationVersion=$BuildNumber") : @()
 foreach( $rid in $rids )
 {
-	Invoke-Tool "Building the app for $rid" { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$bin/$rid/" }
+	Invoke-Tool "Building the app for $rid" { dotnet publish "$PSScriptRoot/App" -c Release -r $rid "-p:PublishAot=$aot" "-p:BaseOutputPath=$bin/$rid/" @identityArgs }
 	# The bundle is named after ApplicationTitle, with a space; the copy gets a name without one.
 	$built = Get-ChildItem "$bin/$rid" -Recurse -Directory -Filter '*.app' | Select-Object -First 1
 	if( -not $built ) { throw "No .app under $bin/$rid." }
@@ -132,15 +151,48 @@ foreach( $bundle in $app, $ds )
 	Invoke-Tool 'Adding the app group' { /usr/libexec/PlistBuddy -c "Add :DoableStackGroup string $group" "$bundle/Contents/Info.plist" }
 }
 
-function New-Entitlements([string] $Path, [string[]] $Keys)
+if( $Store )
 {
+	$plist = { param($bundle, $entry) Invoke-Tool "Info.plist: $entry" { /usr/libexec/PlistBuddy -c $entry "$bundle/Contents/Info.plist" } }
+	& $plist $ds "Set :CFBundleIdentifier $id.ds"
+	& $plist $ds "Set :CFBundleShortVersionString $Version"
+	& $plist $ds "Set :CFBundleVersion $BuildNumber"
+	& $plist $ds 'Add :CFBundleSupportedPlatforms array'
+	& $plist $ds 'Add :CFBundleSupportedPlatforms:0 string MacOSX'
+
+	# The App Store refuses an app without an icon of every size.
+	$icons = "$out/AppIcon.iconset"
+	New-Item $icons, "$app/Contents/Resources" -ItemType Directory -Force | Out-Null
+	foreach( $size in 16, 32, 128, 256, 512 )
+	{
+		foreach( $scale in 1, 2 )
+		{
+			$pixels = $size * $scale
+			$file = "$icons/icon_${size}x$size$($scale -eq 2 ? '@2x' : '').png"
+			Invoke-Tool "Icon of $pixels pixels" { sips -z $pixels $pixels "$root/img/Logo ver3/DoableStack Logo.png" --out $file | Out-Null }
+		}
+	}
+	Invoke-Tool 'Making the icon' { iconutil -c icns $icons -o "$app/Contents/Resources/AppIcon.icns" }
+	& $plist $app 'Add :CFBundleIconFile string AppIcon'
+
+	# TestFlight, unlike the App Store itself, always wants a profile (Apple TN3125). A downloaded file carries a quarantine
+	# mark, which the App Store refuses.
+	Copy-Item $AppProfile "$app/Contents/embedded.provisionprofile"
+	Copy-Item $DsProfile "$ds/Contents/embedded.provisionprofile"
+	Invoke-Tool 'Removing quarantine marks' { xattr -cr $app }
+}
+
+function New-Entitlements([string] $Path, [string[]] $Keys, [string] $BundleId)
+{
+	# These two tie the signature to the provisioning profile; without a profile macOS would not start the app.
+	$profileKeys = $Store ? "`n`t<key>com.apple.application-identifier</key>`n`t<string>$team.$BundleId</string>`n`t<key>com.apple.developer.team-identifier</key>`n`t<string>$team</string>" : ''
 	$flags = $Keys | ForEach-Object { "`t<key>com.apple.security.$_</key>`n`t<true/>" }
 	@"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-$($flags -join "`n")
+$($flags -join "`n")$profileKeys
 	<key>com.apple.security.application-groups</key>
 	<array><string>$group</string></array>
 </dict>
@@ -150,8 +202,8 @@ $($flags -join "`n")
 
 $appKeys = @('app-sandbox', 'files.user-selected.read-write', 'files.bookmarks.app-scope')
 if( $Runtime -eq 'CoreClr' ) { $appKeys += 'cs.allow-jit' }
-New-Entitlements "$out/app.entitlements" $appKeys
-New-Entitlements "$out/ds.entitlements" @('app-sandbox') # always Native AOT, so no JIT
+New-Entitlements "$out/app.entitlements" $appKeys $id
+New-Entitlements "$out/ds.entitlements" @('app-sandbox') "$id.ds" # always Native AOT, so no JIT
 
 if( -not $Unsigned )
 {
@@ -175,6 +227,18 @@ if( $Universal )
 		$archs = @(Get-Archs $file.FullName)
 		if( $archs -and ($archs -notcontains 'arm64' -or $archs -notcontains 'x86_64') ) { throw "$($file.FullName) is only for $archs." }
 	}
+}
+
+if( $Store )
+{
+	# Apple calls the certificate "Mac Installer Distribution" and names it "3rd Party Mac Developer Installer" in the keychain.
+	$pkg = "$root/artifacts/DoableStack-$Version-$BuildNumber.pkg"
+	Invoke-Tool 'Packing for the App Store' { productbuild --component $app /Applications --sign '3rd Party Mac Developer Installer' $pkg }
+	Invoke-Tool 'Checking the package' { pkgutil --check-signature $pkg }
+	Write-Host "`nPacked: $pkg"
+}
+elseif( $Universal )
+{
 	# A zip, because a bundle copied over a network share can lose its signature.
 	$zip = "$root/artifacts/DoableStackPoc-universal$($Unsigned ? '-unsigned' : '').zip"
 	Invoke-Tool 'Packing the app' { ditto -c -k --keepParent $app $zip }

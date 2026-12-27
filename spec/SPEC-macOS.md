@@ -1,6 +1,6 @@
 # DoableStack for macOS: port specification
 
-**Status: draft, 2026-12-23.** Nothing is built and nothing has been run on a Mac. The UI technology (§4) is the first decision to make; the rest of the document holds for every option unless it says otherwise.
+**Status: draft, 2026-12-27.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself is not started. The UI is AppKit from C# (option B, §4.2). An upload to TestFlight is the next test.
 
 `SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
 
@@ -111,7 +111,7 @@ git --version
 - [x] The **bundle identifier** is `com.hqcodeshop.doablestack`, and `com.hqcodeshop.doablestack.ds` for `ds` (§10.15). They must not change later: macOS ties permissions and settings to them, and App Store Connect keeps the app's after the first upload. The prototype keeps its own, `com.doablestack.poc`.
 - [ ] **Sign development builds with a real certificate, not ad hoc.** macOS remembers permissions by signature, so an ad hoc build can lose them on every rebuild.
 - [ ] Enrol as an individual or as an organisation. Individual enrolment shows your legal name as the developer; an organisation needs a D-U-N-S number.
-- [ ] **For the App Store:** an app record in App Store Connect with the name *DoableStack* (reserve it early), the bundle identifier, the SKU `doablestack-macos` (§10.15) and an **app group** registered to the team, the privacy policy's address, App Privacy answers, screenshots, and the EU trader declaration. A trader's contact details are shown publicly in the EU.
+- [ ] **For the App Store:** an app record in App Store Connect with the name *DoableStack* (reserve it early), the bundle identifier, the SKU `doablestack-macos` (§10.15), the privacy policy's address, App Privacy answers, screenshots, and the EU trader declaration. A trader's contact details are shown publicly in the EU. The **app group** needs no registration on macOS when its name starts with the team id ([Apple](https://developer.apple.com/documentation/xcode/configuring-app-groups)), as the prototype's does.
 - [ ] **Entitlements:** `com.apple.security.app-sandbox`, `com.apple.security.files.user-selected.read-write`, `com.apple.security.files.bookmarks.app-scope`, `com.apple.security.application-groups`, and `com.apple.security.cs.allow-jit` unless the build is [Native AOT](https://learn.microsoft.com/en-us/dotnet/core/deploying/macos).
 - [ ] *Only outside the App Store*, for notarization: the **hardened runtime**, a secure timestamp, every nested executable signed (including `ds` and .NET's libraries), then `notarytool` and `stapler`. A .NET app that compiles at run time also needs the `com.apple.security.cs.allow-jit` entitlement.
 - [ ] Back up the signing keys. They never go in the repository or OneDrive.
@@ -128,7 +128,7 @@ git --version
 
 What it cannot replace is a Mac to *use* the app on: shortcuts, focus, the menu bar, permission prompts and a signed-in OneDrive must be tried by a person. Developing the UI through CI alone would also mean a push and a wait for every small change.
 
-- [x] A **macOS job in CI**: *Build macOS app* in `ci.yml`, unsigned, on `xcode-27` with Xcode 27.3 and workload 10.0.405.2. It has not run on GitHub yet. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
+- [x] A **macOS job in CI**: *Build macOS app* in `ci.yml`, unsigned, on `xcode-27` with Xcode 27.3 and workload 10.0.405.2. It works, but GitHub does not always have a Mac free: the job is then cancelled after 15 minutes, and a re-run fixes it. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
 - [ ] Release secrets: the certificates as a password-protected `.p12`, its password, the provisioning profile, and an App Store Connect API key for the upload. Only the release workflow gets them.
 - [ ] Decide when the macOS job becomes a **required check** on `main`. Not before it has been stable for a while.
 - [ ] SonarQube Cloud: exclude the Mac shell from coverage, as `DoableStack.App` is. Done for the prototype (`poc/**`).
@@ -150,7 +150,7 @@ A cross-platform .NET UI toolkit with its own drawing, in the same style as the 
 - **For:** all C#; closest to the existing window code; could replace WPF later and give one shell for both systems. No Xcode or workload needed, and it can be [cross-compiled](https://docs.avaloniaui.net/docs/supported-platforms).
 - **Against:** controls are drawn, not native. The difficult parts (status item click, non-activating panel, shortcuts, focus) still need AppKit through interop. A third-party report says its tray icon's click event never fires on macOS **[verify]**, and left-click to open the panel is our main gesture.
 
-### B. .NET for macOS: AppKit from C# (recommended)
+### B. .NET for macOS: AppKit from C# (chosen)
 
 Microsoft's `net10.0-macos` binds the Apple frameworks to C#. It is a real AppKit app, with windows built in code, written in C#.
 
@@ -192,9 +192,11 @@ Swift for everything, including the stack rules, op log, merge and compaction.
 | Risk to shared data | Low | Low | Low | Low | **High** |
 | Main risk | Interop for the core gestures | Xcode and workload lockstep | The bridge | Two processes | Diverging merge rules |
 
-### 4.2 Recommendation
+### 4.2 Decision
 
-**B**, on one condition: the prototype (P1 in §8) must run **sandboxed and be accepted by TestFlight** before the panel is built. Nearly everything hard in this app is AppKit behaviour, and B reaches it from C# with no bridge. If the sandbox or the upload fails, **C is the fallback**: Core and Infrastructure carry over, and only the prototype is lost.
+**B** (§10.2), on one condition: the prototype (P1 in §8) must run **sandboxed and be accepted by TestFlight** before the panel is built. Nearly everything hard in this app is AppKit behaviour, and B reaches it from C# with no bridge. If the sandbox or the upload fails, **C is the fallback**: Core and Infrastructure carry over, and only the prototype is lost.
+
+The alternatives, as they were weighed:
 
 - Choose **A** instead if one shell for Windows and Mac matters more than a native feel.
 - Choose **C** if you *want* to work in Xcode with Swift or Objective-C. It is the best of the native-language options, because the data rules stay shared.
@@ -334,7 +336,7 @@ iMac M1 (iMac21,1), macOS 27.3.1, Xcode 27.3 (27C47), .NET SDK 10.0.405 arm64, w
 | 10 | `ds` through a symbolic link | Pass | |
 | 11 | `claude mcp add … ds mcp`: Claude Code reads the stack | Pass | |
 
-Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight. The user joined the paid Apple Developer Program on 2026-12-26. Its team id may differ from the free account's, which would change the certificate and the app group's name.
+Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight. The user joined the paid Apple Developer Program on 2026-12-26. Its team id is the one the prototype was signed with, so the development certificates and the app group's name stay. Both bundle identifiers (§10.15) were registered on 2026-12-27.
 
 **On an Intel Mac** (MacBookPro16,1, macOS 26.7.5, Xcode 26.5, .NET SDK 10.0.405 x64, workload `macos` 26.5.10284, the same certificate, 2026-12-23): tests 1 to 10 pass with Native AOT, in iCloud Drive. OneDrive was not tried there.
 
@@ -370,7 +372,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 ## 10. Decision log
 
 1. **The port has its own spec in the same repository** *(Resolved 2026-12-23)*: `SPEC.md` stays the source of truth for shared behaviour.
-2. **UI technology** *(Open)*: §4. Recommended: B, .NET for macOS with AppKit.
+2. **UI technology** *(Resolved 2026-12-27)*: **B, .NET for macOS with AppKit from C#** (§4). The prototype proved it on both Macs (§8.1). C is the fallback if TestFlight refuses the build (§4.2).
 3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
 4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
 5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. The condition, that one app works on both with `ds` included, was met the same day (§8.1). Every release is tested on an Intel Mac too.
@@ -382,5 +384,5 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
 13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
-14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual.
+14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-27: the workflow is `testflight.yml`, not run yet. Until there is a real app it uploads the prototype under the real identifiers, from the chosen branch, not a tag.)*
 15. **Identifiers** *(Resolved 2026-12-27)*: the app is `com.hqcodeshop.doablestack`, which replaces the earlier suggestion `com.doablestack.app`; `ds` is `com.hqcodeshop.doablestack.ds`. The SKU in App Store Connect is `doablestack-macos`: an internal reference that customers do not see and that cannot change.

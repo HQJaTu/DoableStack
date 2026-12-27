@@ -190,7 +190,22 @@ The app's window lists what it finds, `OK` or `FAIL`; **Copy report** copies it.
 
 For 8 to 11, first: `$ds = "$HOME/Library/Caches/DoableStackPoc/NativeAot/DoableStackPoc.app/Contents/Helpers/ds.app/Contents/MacOS/ds"`. The script builds the app there, on the Mac's own disk, because `codesign` refuses a bundle on a network share.
 
-When these pass, the next step is an upload to TestFlight, which needs the paid Apple Developer Program.
+When these pass, the app can go to TestFlight.
+
+### 4. Uploading to TestFlight
+
+The workflow *TestFlight* (Actions → TestFlight → *Run workflow*) builds the app, signs it and uploads it. GitHub offers it once it is on `main`. It gets its secrets from the environment `app-store` (Settings → Environments), where every run waits for your approval:
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATES_P12` | The *Apple Distribution* and *Mac Installer Distribution* certificates with their private keys, in one `.p12` file, as base64 |
+| `MACOS_CERTIFICATES_PASSWORD` | The password of that file |
+| `MACOS_APP_PROFILE` | The *Mac App Store Connect* provisioning profile for `com.hqcodeshop.doablestack`, as base64 |
+| `MACOS_DS_PROFILE` | The same for `com.hqcodeshop.doablestack.ds` |
+| `ASC_KEY` | The App Store Connect API key, the text of the `.p8` file |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID` | The key's id, and the issuer id shown above the list of keys |
+
+Make both profiles with the *Apple Distribution* certificate that is in the `.p12` file. The download must end in `.provisionprofile`: a `.mobileprovision` file is an iOS profile, made with *App Store Connect* instead of *Mac App Store Connect*. The certificates and profiles last one year; make new ones and replace the secrets before that. Never keep the files in the repository, on the network share or in a cloud folder.
 
 ## Making a change
 
