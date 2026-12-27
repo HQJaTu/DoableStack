@@ -279,7 +279,7 @@ DoableStack is under **GPLv3**. Apple does not forbid open source, and its [deve
 
 | Choice | Effect |
 |---|---|
-| **Keep GPLv3 and add an App Store permission** (recommended) | A short additional permission under GPLv3 section 7, plus a contribution rule in `DEVELOPMENT.md`. The code stays copyleft, and the position is clear to everyone. Nextcloud publishes a [similar statement](https://github.com/nextcloud/ios/blob/master/COPYING.iOS) |
+| **Keep GPLv3 and add an App Store permission** (chosen, §10.9) | A short additional permission under GPLv3 section 7, plus a contribution rule in `DEVELOPMENT.md`. The code stays copyleft, and the position is clear to everyone. Nextcloud publishes a [similar statement](https://github.com/nextcloud/ios/blob/master/COPYING.iOS) |
 | Keep GPLv3 and change nothing | Works while there is one copyright holder, but the first outside contribution breaks it |
 | Change to MPL 2.0 | What VLC for iOS did. Changed files stay open; the rest may be combined with closed code |
 | Change to MIT or Apache 2.0 | Simplest, but anyone may publish a closed version |
@@ -312,7 +312,7 @@ Use a short-lived branch per milestone and merge often. Shared-code changes (P0)
 | **P0** Shared code | §2.1; a macOS job in CI | All tests pass on Windows **and** a macOS runner; the Windows app is unchanged for the user |
 | **P1** Prototype | **Sandboxed**: status item, both shortcuts, non-activating popup, a picked OneDrive test folder, `ds` over the app group; one app for Arm64 and Intel; upload to TestFlight | Every **[verify]** is answered, TestFlight accepts the build, and the option is confirmed or changed |
 | **P2** Daily use | Panel, New task, Undo, Settings, shared storage, `ds` | A Mac and a PC share one stack for two weeks without a lost or duplicated task |
-| **P3** Release | Icon, start at login, licence permission, store listing, documents, privacy policy (`PRIVACY.md` §3 names only Windows folders) | Approved and installed from the Mac App Store on a clean Mac, Apple silicon and Intel |
+| **P3** Release | Icon, start at login, store listing, documents, privacy policy (`PRIVACY.md` §3 names only Windows folders) | Approved and installed from the Mac App Store on a clean Mac, Apple silicon and Intel |
 
 During P1, use a **test folder**, never the real stack.
 
@@ -365,7 +365,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 | OneDrive's folder layout changes | A folder chosen in Settings always works |
 | The .NET runtime or `ds` fails in the sandbox | Test it first (P1); fall back to option C, or release without `ds` |
 | App Review rejects the app | TestFlight early; explain the folder choice and `ds` in the review notes |
-| An outside contribution blocks App Store distribution | Settle the licence before accepting any (§6.1) |
+| An outside contribution blocks App Store distribution | Accept none without the sign-off, which includes the App Store permission (§6.1, `DEVELOPMENT.md`) |
 
 ## 10. Decision log
 
@@ -377,7 +377,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 6. **Default shortcuts** *(Open)*: recommended: `⌃⌥⌘N` and `⌃⌥⌘S`, after testing in P1.
 7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
 8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
-9. **Licence** *(Open; drafted 2026-12-23)*: keep GPLv3 and add an App Store permission (§6.1): `LICENSE-APP-STORE.md`, with the contribution rule in `DEVELOPMENT.md`. Awaiting approval of the text. To be settled before the first upload and before accepting any outside contribution.
+9. **Licence** *(Resolved 2026-12-27)*: **GPLv3 with an App Store permission** (§6.1), in `LICENSE-APP-STORE.md`. The contribution rule in `DEVELOPMENT.md` asks everyone but the project's owner for a sign-off in each commit, so that every contribution carries the permission too.
 10. **Runtime** *(Resolved 2026-12-23)*: **Native AOT**. P1 found that CoreCLR runs in the sandbox too (§8.1), but Native AOT gives the smaller download, the ten times faster start and no JIT entitlement to explain in App Review. It needs the generated JSON code of §2.2.
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
