@@ -207,9 +207,9 @@ DoableStack is under the GNU GPL version 3 with an [App Store permission](LICENS
 
 - **You may contribute it.** You wrote it, or it is under a licence that allows this, and nobody else, such as an employer, has rights that prevent it.
 - **It gets the same licence:** the GNU GPL version 3 *with* the App Store permission. You keep your copyright.
-- **You say so in each commit**, with a `Signed-off-by` line (`git commit -s`). It stands for the points above and the [Developer Certificate of Origin](https://developercertificate.org/).
+- **You say so in each commit**, unless you are the project's owner, with a `Signed-off-by` line (`git commit -s`). It stands for the points above and the [Developer Certificate of Origin](https://developercertificate.org/).
 
-A pull request without the sign-off is not merged: one contribution without the App Store permission would stop the app from being published there. A new library must have a licence that allows it too (MIT, BSD or Apache 2.0; not the GPL).
+A pull request from anyone but the project's owner is not merged without the sign-off: one contribution without the App Store permission would stop the app from being published there. A new library must have a licence that allows it too (MIT, BSD or Apache 2.0; not the GPL).
 
 ## Versions and tags
 
