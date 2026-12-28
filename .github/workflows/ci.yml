@@ -56,7 +56,7 @@ jobs:
       # sonar.scm.exclusions.disabled: the scanner reads .gitignore through JGit, which cannot read a SHA-256 repository
       # (CorruptObjectException on the index; the analysis of main failed on it). bin/ and obj/ are excluded by hand
       # instead, which is all .gitignore would have taken out of the analysis.
-      # sonar.coverage.exclusions: the WPF shell is kept thin and is not unit-tested (rules live in Core, CLAUDE.md), so
+      # sonar.coverage.exclusions: the WPF and Mac shells are kept thin and are not unit-tested (rules live in Core, CLAUDE.md), so
       # its lines would only pull the coverage of every change below the gate's 80%. The same goes for the PowerShell
       # build scripts in build/, which are run, not unit-tested, and for the macOS prototype in poc/. Their issues are
       # still reported.
@@ -77,7 +77,7 @@ jobs:
             /d:sonar.token="$env:SONAR_TOKEN" `
             /d:sonar.cs.opencover.reportsPaths="**/TestResults/*/coverage.opencover.xml" `
             /d:sonar.exclusions="img/**,artifacts/**,**/bin/**,**/obj/**" `
-            /d:sonar.coverage.exclusions="src/DoableStack.App/**,build/**,poc/**" `
+            /d:sonar.coverage.exclusions="src/DoableStack.App/**,src/DoableStack.Mac/**,build/**,poc/**" `
             /d:sonar.scm.exclusions.disabled=true @scm
           if( $LASTEXITCODE ) { throw "The scanner's begin step failed." }
           dotnet build --configuration Release
@@ -162,5 +162,10 @@ jobs:
         run: dotnet workload install macos --version 10.0.405.2
 
       - name: Build the app
+        shell: pwsh
+        run: ./build/Build-Mac.ps1 -Unsigned
+
+      # Still what TestFlight gets, until the app has ds (testflight.yml).
+      - name: Build the prototype
         shell: pwsh
         run: ./poc/macos/Build-Poc.ps1 -Universal -Unsigned
