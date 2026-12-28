@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace DoableStack.Infrastructure;
@@ -25,6 +26,7 @@ public static class Themes
     };
 
     /// <summary>Windows' "Choose your default app mode". Missing value (older Windows, locked-down PC) counts as light.</summary>
+    [SupportedOSPlatform("windows")]
     public static bool SystemAppsAreLight()
     {
         try

@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace DoableStack.Infrastructure.Tests;
 
 public class OneDriveLocatorTests
@@ -137,7 +139,8 @@ public class OneDriveLocatorTests
         Assert.Null(OneDriveLocator.Find(new FakeSource()));
     }
 
-    [Fact]
+    [WindowsFact]
+    [SupportedOSPlatform("windows")]
     public void The_real_source_does_not_throw_and_never_reports_a_personal_account_as_business()
     {
         // Runs against the machine this test runs on: whatever is there, the call must be safe.

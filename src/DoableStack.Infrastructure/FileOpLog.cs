@@ -32,10 +32,13 @@ internal static class LogJson
         Converters = { new JsonStringEnumConverter() }, // WorkState as "Inbox"/"Stack"/..., readable in the files
     };
 
+    // What Windows refuses in a file name. Path.GetInvalidFileNameChars() depends on the system it runs on: a Mac allows all
+    // but "/", and would make a shared folder that Windows and OneDrive refuse (SPEC-macOS §2.1).
+    private const string NotInFileNames = "\"<>|:*?\\/";
+
     public static string SafeName(string name)
     {
-        var bad = Path.GetInvalidFileNameChars();
-        var s = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim();
+        var s = new string(name.Select(c => c < ' ' || NotInFileNames.Contains(c) ? '_' : c).ToArray()).Trim();
         return s.Length == 0 ? "device" : s;
     }
 }

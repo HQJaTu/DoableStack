@@ -32,16 +32,16 @@ So the port is mostly **one new UI shell of about the size of the WPF one**, plu
 
 ### 2.1 Changes needed in shared code
 
-These can be made and tested on Windows first, before anyone has a Mac.
+These can be made and tested on Windows first, before anyone has a Mac. **Items 1 to 3 were done on 2026-12-28**; 4 to 6 wait for the code that needs them.
 
 1. **Retarget `Infrastructure`, `Cli` and the Infrastructure tests to `net10.0`.** The Windows-only calls stay in the same project behind `OperatingSystem.IsWindows()` and `[SupportedOSPlatform("windows")]`; the compiler (CA1416) then reports any that leak. They are `WindowsOneDriveSource`, `Themes.SystemAppsAreLight` and `WaitForPipeDrain`.
-2. **`LogJson.SafeName` depends on the operating system** (failing test 1). It uses `Path.GetInvalidFileNameChars()`, which on Unix allows `:`, `\`, `?` and others. A Mac could then create a device folder that Windows and OneDrive refuse. Use the fixed Windows set everywhere; existing Windows folder names do not change.
-3. **`WindowsOneDriveSource` crashes off Windows** (failing test 2): `Registry.CurrentUser` is null there. On the Mac no detection takes its place: the user picks the folder (§5.1).
+2. **`LogJson.SafeName` depends on the operating system** (failing test 1). It uses `Path.GetInvalidFileNameChars()`, which on Unix allows `:`, `\`, `?` and others. A Mac could then create a device folder that Windows and OneDrive refuse. Use the fixed Windows set everywhere; existing Windows folder names do not change. **Done:** `SafeName` has the set.
+3. **`WindowsOneDriveSource` crashes off Windows** (failing test 2): `Registry.CurrentUser` is null there. On the Mac no detection takes its place: the user picks the folder (§5.1). **Done:** the class is marked as Windows only, and its test is skipped elsewhere.
 4. **The pipe name.** .NET implements named pipes as Unix sockets, by default in the temporary folder that `TMPDIR` names. A `ds` started with another `TMPDIR` (a sandboxed Claude Code shell, for example) would look in the wrong place and spool instead. Use an absolute socket path, which .NET accepts as a pipe name on Unix. Under the sandbox it must be in the **app group container**, the one place the app and `ds` share (§5.5). macOS limits the path to about 104 bytes, and `~/Library/Group Containers/<group>/` uses much of that, so keep the group and file names short.
 5. **Single instance and `--replace`.** A named `EventWaitHandle` does not exist outside Windows. The Mac shell uses `NSRunningApplication` to find and quit the running copy.
 6. **Words.** "This PC", "tray", `Win+Alt+Q` and similar in shared messages must come from the shell.
 
-`FileSystemWatcher` and `Environment.SpecialFolder.LocalApplicationData` (`~/Library/Application Support`) work on macOS. The 60 s poll already covers missed file events.
+`FileSystemWatcher` and `Environment.SpecialFolder.LocalApplicationData` (`~/Library/Application Support`) work on macOS. The 60 s poll already covers missed file events. The tests' pipe names had to become shorter: a Mac's temporary folder and the old names together were longer than a socket path may be.
 
 ### 2.2 Native AOT
 

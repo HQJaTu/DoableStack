@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- Windows TFM: reads the OneDrive accounts from the registry. Keeps Win32 out of DoableStack.Core. -->
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- For Windows and macOS (SPEC-macOS §2.1). What only Windows has, such as the registry, is marked with
+         SupportedOSPlatform or guarded with OperatingSystem.IsWindows(); the compiler reports the rest (CA1416). -->
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

@@ -354,6 +354,19 @@ public class SharedQueueTests
 
         Assert.Equal("my_pc_1", Path.GetFileName(log.DeviceDirectory));
     }
+
+    [Theory]
+    [InlineData("a\"b<c>d|e:f*g?h\\i/j", "a_b_c_d_e_f_g_h_i_j")]
+    [InlineData("tab\tnull\0end", "tab_null_end")]
+    [InlineData("Jari's Mac-1 (työ)", "Jari's Mac-1 (työ)")]
+    [InlineData("  ", "device")]
+    public void Device_folder_names_are_the_same_on_every_system(string name, string folder)
+    {
+        // The folder is shared: a name made on a Mac must be one that Windows and OneDrive accept.
+        using var t = new TempDir();
+
+        Assert.Equal(folder, new FileOpLog(t.Path, name).DeviceName);
+    }
 }
 
 public class SharedEditTests

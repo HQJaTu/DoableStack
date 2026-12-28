@@ -1,6 +1,6 @@
 <Project>
-  <!-- The prototype compiles the real shared code from its source files, so the Windows projects (net10.0-windows) stay
-       untouched until the prototype has shown that the port works (spec/SPEC-macOS.md, P1). -->
+  <!-- The prototype compiles the real shared code from its source files. It began that way because the projects were for
+       Windows only; the real app refers to them (spec/SPEC-macOS.md, §7). -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
