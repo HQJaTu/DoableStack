@@ -96,7 +96,8 @@ public sealed class AgentPipeServer : IDisposable
             var reply = Process(line);
             await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(reply, AddRequest.Json) + "\n"), cts.Token);
             await pipe.FlushAsync(cts.Token);
-            pipe.WaitForPipeDrain();
+            // Elsewhere the pipe is a Unix socket, which delivers what was written even after it is closed.
+            if (OperatingSystem.IsWindows()) pipe.WaitForPipeDrain();
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { /* client went away */ }
     }

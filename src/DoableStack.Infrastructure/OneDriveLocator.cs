@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace DoableStack.Infrastructure;
@@ -56,6 +57,7 @@ public static class OneDriveLocator
 }
 
 /// <summary>Reads <c>HKCU\Software\Microsoft\OneDrive\Accounts\*</c> and the process environment.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class WindowsOneDriveSource : IOneDriveSource
 {
     private const string AccountsKey = @"Software\Microsoft\OneDrive\Accounts";
