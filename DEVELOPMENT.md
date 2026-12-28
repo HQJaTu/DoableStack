@@ -108,7 +108,7 @@ The result is `artifacts\DoableStack-0.2.0.msix`, not signed. Partner Center sig
 
 ## Developing on macOS
 
-The macOS port is at the prototype stage: [spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan, `poc/macos/` the prototype. The Windows app does not build on a Mac.
+[spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan of the macOS port. The app is `src/DoableStack.Mac`: after the setup below, `./build/Build-Mac.ps1 -Run` builds and starts it. It opens only a test folder for now. `poc/macos/` is the prototype before it, which TestFlight still gets. The Windows app does not build on a Mac.
 
 ### 1. Set up the Mac, once
 

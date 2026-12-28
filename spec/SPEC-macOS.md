@@ -1,6 +1,6 @@
 # DoableStack for macOS: port specification
 
-**Status: draft, 2026-12-28.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself is not started. The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. Next is the shared code (P0).
+**Status: draft, 2026-12-28.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself (`src/DoableStack.Mac`) has its first version: menu bar icon, panel, New task and the shared folder, for test folders only. It passes its first 17 tests on Apple silicon (§8.2). The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. Next is the shared code (P0).
 
 `SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
 
@@ -226,13 +226,20 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - The menu bar can hide icons behind the notch or when it is full, so the shortcuts and `/exit` must be enough without it (the same rule as for the Windows tray).
 - ~~New task is a **non-activating panel**: the previous app stays active, so there is no focus to give back.~~ *Superseded 2026-12-23 (§10, item 12)*: a non-activating panel took the keys, but when it closed Terminal's window did not get them back, not even after an explicit cooperative activation; BBEdit did **[measured]**.
 - New task **activates the app while it is open and hides the app when it closes**; macOS then activates the previous app and gives its window the keys. It works in a normal and a full-screen window of Terminal and BBEdit, with no flicker or change of Space **[measured]**. The panel joins all Spaces and is a full-screen auxiliary, so it opens over a full-screen app.
+- **Coming to the front after a click on the menu bar icon** needs `ActivateIgnoringOtherApps`, obsolete since macOS 14. macOS refuses the newer `Activate()` there: the panel was in view, but the keys still went to Terminal **[measured]**.
+- **Until a stack is open the panel stays in view**, also after a click elsewhere: it is all a new user has to go by. It also stays when macOS closes its question about access to the folder. A refused folder is explained above the button.
+- **The panel's highlight stays close** when its task goes away: the next listed task below, or else above. A jump to the top would let a second key in a hurry hit a task in Now.
+- **A text box never opens with its text selected** (§10.19).
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
+- **Still missing beside Windows:** the pin (SPEC §5.4), drag and drop, clicking a link in the list, Settings, and our own menu bar icon; the system symbol used meanwhile was mistaken for another app's.
 
 ### 5.3 Global shortcuts
 
 The Windows defaults do not translate: `⇧⌘Q` logs out, `⌃⌘Q` locks the screen, and `⌥` with a letter types characters. `⌃⌥` is VoiceOver's own modifier. macOS 15 was also [reported to refuse](https://developer.apple.com/forums/thread/763878) shortcuts that use only Option and Shift.
 
-Proposal: **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack. Both register in the sandbox with no permission prompt and arrive while another app is in front, also a full-screen one **[measured]**. A failed registration is reported visibly, as on Windows.
+The defaults (§10.6): **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack. Both register in the sandbox with no permission prompt and arrive while another app is in front, also a full-screen one **[measured]**. A failed registration is reported visibly, as on Windows.
+
+**The user will be able to change them in Settings** (§10.16), later. Settings then records a pressed combination, refuses one without `⌃` or `⌘`, warns about those above, tries to register it before saving and keeps the old one if that fails. Shortcuts are machine-local, as on Windows (SPEC §6.2). A key is stored as its place on the keyboard and shown as the letter it types there.
 
 ### 5.4 Window context
 
@@ -371,6 +378,12 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 
 Not tested in P1: macOS 15 (§10.5).
 
+### 8.2 The app's first version (2026-12-28)
+
+On the M1 (macOS 27.3.1), a development build signed by `build/Build-Mac.ps1`: all 17 tests pass, after seven fixes made along the way (§5.2 has what they taught). They cover choosing and reopening the folder in iCloud Drive, New task from a window and a full-screen app with the keys going back, every key of the panel, Undo, both menus, light and dark, and a task from the Intel Mac arriving 7 seconds after it was written. Both Macs had given out T29 at the same time, and the later task became T33, as SPEC §10.21 says.
+
+Not tested: this app on Intel or on macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
+
 ## 9. Risks
 
 | Risk | Answer |
@@ -390,7 +403,7 @@ Not tested in P1: macOS 15 (§10.5).
 3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
 4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
 5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. The condition, that one app works on both with `ds` included, was met the same day (§8.1). Every release is tested on an Intel Mac too.
-6. **Default shortcuts** *(Open)*: recommended: `⌃⌥⌘N` and `⌃⌥⌘S`, after testing in P1.
+6. **Default shortcuts** *(Resolved 2026-12-28)*: **`⌃⌥⌘N`** for New task and **`⌃⌥⌘S`** for the stack (§5.3).
 7. **No OneDrive detection on macOS** *(Resolved 2026-12-23, follows from 4)*: the sandbox does not allow it; the user picks the folder once (§5.1).
 8. **Build scripts** *(Open)*: recommended: PowerShell 7 on the Mac too.
 9. **Licence** *(Resolved 2026-12-27)*: **GPLv3 with an App Store permission** (§6.1), in `LICENSE-APP-STORE.md`. The contribution rule in `DEVELOPMENT.md` asks everyone but the project's owner for a sign-off in each commit, so that every contribution carries the permission too.
@@ -400,3 +413,7 @@ Not tested in P1: macOS 15 (§10.5).
 13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
 14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-28: the workflow is `testflight.yml`, and its first run succeeded. Until there is a real app it uploads the prototype under the real identifiers, from the chosen branch, not a tag.)*
 15. **Identifiers** *(Resolved 2026-12-27)*: the app is `com.hqcodeshop.doablestack`, which replaces the earlier suggestion `com.doablestack.app`; `ds` is `com.hqcodeshop.doablestack.ds`. The SKU in App Store Connect is `doablestack-macos`: an internal reference that customers do not see and that cannot change.
+16. **Shortcuts that the user can change** *(Deferred 2026-12-28)*: wanted, after the first version of the app (§5.3). The Windows app has the same gap (SPEC §5.1), so the rules for a valid combination are to be shared where they can.
+17. **Test folders only until P2 is done** *(Resolved 2026-12-28)*: the app opens only a folder with "poc" or "test" in its name, so an unfinished version cannot reach the stack in daily use. The check goes before the two weeks of shared use in P2.
+18. **The development build is an app of its own** *(Resolved 2026-12-28)*: `com.hqcodeshop.doablestack.dev`. With the App Store's identifier the two would share a container and a device name, and write one op file.
+19. **Text boxes open with the cursor at the end** *(Resolved 2026-12-28)*: in *Edit* and in a New task draft. With the text selected, as AppKit does it, one accidental key replaces a task's title, while a stray letter at the end is easy to fix. Windows still selects the title in *Edit* and still moves the highlight to the top (§5.2); both are to follow the Mac.

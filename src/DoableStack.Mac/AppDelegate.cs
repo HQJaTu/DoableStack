@@ -1,0 +1,173 @@
+using AppKit;
+using DoableStack.Core;
+using Foundation;
+using ObjCRuntime;
+
+namespace DoableStack.Mac;
+
+/// <summary>Owns the menu bar icon, the global shortcuts and the two windows (SPEC-macOS §5.2).</summary>
+internal sealed class AppDelegate : NSApplicationDelegate
+{
+    private readonly WorkStack _stack = new();
+    private StackFolder _folder = null!;
+    private StackPanel _panel = null!;
+    private NewTaskWindow _newTask = null!;
+    private NSStatusItem _icon = null!;
+    private NSMenu _menu = null!;
+    private bool _problem;
+    private bool _justOpened;
+
+    public override void DidFinishLaunching(NSNotification notification)
+    {
+        _folder = new StackFolder(_stack);
+        _panel = new StackPanel(_stack, _folder);
+        _newTask = new NewTaskWindow(_stack);
+        _panel.AddRequested += AddTask;
+        _panel.Finished += GiveFocusBack;
+        _newTask.Finished += OnNewTaskFinished;
+        _newTask.CommandEntered += OnCommand;
+        _folder.Problem += Tell;
+
+        MenuBarIcon();
+        MainMenu();
+        Register(Shortcut.NewTask, "New task", AddTask);
+        Register(Shortcut.ShowStack, "Open stack", TogglePanel);
+
+        _stack.Changed += ShowState;
+        _folder.Changed += ShowState;
+        _folder.Changed += KeepPanelInView;
+        _folder.Reopen();
+        // The first start: there is nothing else to see, and the menu bar can hide the icon.
+        if (_folder.State == FolderState.NotChosen) _panel.Open();
+    }
+
+    public override void WillTerminate(NSNotification notification) => _folder.Close();
+
+    // Opened again from Finder or Launchpad: the way in when the menu bar hides the icon.
+    public override bool ApplicationShouldHandleReopen(NSApplication sender, bool hasVisibleWindows)
+    {
+        _panel.Open();
+        return false;
+    }
+
+    // A click into another app puts both windows away. A New task draft stays in its box. Until a stack is open the panel stays:
+    // it is all a new user has to go by, and macOS itself may be asking for access.
+    public override void DidResignActive(NSNotification notification)
+    {
+        if (Dialogs.IsOpen || _justOpened || _folder.State != FolderState.Open) return;
+        _panel.OrderOut(null);
+        _newTask.OrderOut(null);
+    }
+
+    // The user watches the panel while a folder opens. When macOS closes its question about access, it moves the focus for a
+    // moment, which looks like a click into another app and would put the panel away just when the stack appears in it.
+    private void KeepPanelInView()
+    {
+        if (_folder.State != FolderState.Open || !_panel.IsVisible) return;
+        _justOpened = true;
+        NSTimer.CreateScheduledTimer(1, _ =>
+        {
+            _justOpened = false;
+            if (_panel.IsVisible) _panel.Open(); // not closed by the user meanwhile
+        });
+    }
+
+    // Without an open folder a new task would be lost, so the panel says what is missing instead.
+    private void AddTask()
+    {
+        if (_folder.State == FolderState.Open) _newTask.Open(); else _panel.Open();
+    }
+
+    private void OnNewTaskFinished()
+    {
+        if (_panel.IsVisible) _panel.Open(); else GiveFocusBack();
+    }
+
+    // Only ever after a key or click of the user. The newer Activate() is a request that macOS refuses after a click on the menu
+    // bar icon: the panel was in view, but the keys still went to the other app.
+#pragma warning disable CA1422 // obsolete since macOS 14, but there is no other way that works here (tried on 27.3)
+    public static void ComeToFront() => NSApplication.SharedApplication.ActivateIgnoringOtherApps(true);
+#pragma warning restore CA1422
+
+    // Hiding the app makes macOS activate the previous one and give its window the keys.
+    private void GiveFocusBack() => NSApplication.SharedApplication.Hide(this);
+
+    private void TogglePanel()
+    {
+        _panel.Toggle();
+        _problem = false;
+        ShowState();
+    }
+
+    private void OnCommand(AppCommand command)
+    {
+        if (command == AppCommand.Exit) NSApplication.SharedApplication.Terminate(this);
+        else if (command == AppCommand.Restart) _folder.Reopen(); // the sandbox does not let an app start itself again
+        else if (command == AppCommand.Compact) _ = CompactAndTell();
+    }
+
+    private async Task CompactAndTell() => Tell(await _folder.Compact());
+
+    // Shown in the panel; the icon says that there is something to read, without taking the keys from another app.
+    private void Tell(string message)
+    {
+        _panel.Tell(message);
+        _problem = true;
+        ShowState();
+    }
+
+    private void Register(Shortcut shortcut, string what, Action action)
+    {
+        var status = HotKeys.Register(shortcut, action);
+        if (status != 0) Tell($"The shortcut {shortcut.Label} ({what}) could not be registered (error {status}). Use the menu bar icon.");
+    }
+
+    // Left-click opens the panel, right-click the menu.
+    private void MenuBarIcon()
+    {
+        _icon = NSStatusBar.SystemStatusBar.CreateStatusItem(NSStatusItemLength.Square);
+        // AppKit takes a mask here, but the binding types it as NSEventType: LeftMouseUp | RightMouseUp as types is 6, which
+        // as a mask means left down and left up, so a left-click fired twice and a right-click never.
+        _icon.Button!.SendActionOn((NSEventType)(ulong)(NSEventMask.LeftMouseUp | NSEventMask.RightMouseUp));
+        _icon.Button.Activated += (_, _) => OnIconClick();
+        _menu = new NSMenu();
+        _menu.AddItem(new NSMenuItem($"New task  ({Shortcut.NewTask.Label})", (_, _) => AddTask()));
+        _menu.AddItem(new NSMenuItem($"Open stack  ({Shortcut.ShowStack.Label})", (_, _) => _panel.Open()));
+        _menu.AddItem(NSMenuItem.SeparatorItem);
+        _menu.AddItem(new NSMenuItem("Choose folder…", (_, _) => { _panel.Open(); _folder.Choose(); }));
+        _menu.AddItem(new NSMenuItem("Quit DoableStack", (_, _) => NSApplication.SharedApplication.Terminate(this)));
+        ShowState();
+    }
+
+    private void OnIconClick()
+    {
+        if (NSApplication.SharedApplication.CurrentEvent?.Type != NSEventType.RightMouseUp) { TogglePanel(); return; }
+        // A menu set for good would take the left-click too, so it is there only while it is open.
+        _icon.Menu = _menu;
+        _icon.Button!.PerformClick(this);
+        _icon.Menu = null;
+    }
+
+    private void ShowState()
+    {
+        var wrong = _problem || _folder.State == FolderState.Failed;
+        _icon.Button!.Image = NSImage.GetSystemSymbol(wrong ? "exclamationmark.triangle" : "square.stack.3d.up", "DoableStack");
+        var now = _stack.Now.Count > 0 ? $"\nNow: {string.Join(" · ", _stack.Now.Select(x => x.Title))}" : "";
+        var inbox = _stack.Inbox.Count > 0 ? $"\n{_stack.Inbox.Count} in Inbox" : "";
+        _icon.Button.ToolTip = $"DoableStack{now}{inbox}";
+    }
+
+    // An app without a Dock icon shows no menu, but ⌘V, ⌘Q and the rest work only through one.
+    private static void MainMenu()
+    {
+        var app = new NSMenu();
+        app.AddItem(new NSMenuItem("Quit DoableStack", new Selector("terminate:"), "q"));
+        var edit = new NSMenu("Edit");
+        foreach (var (title, action, key) in new[] { ("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a") })
+            edit.AddItem(new NSMenuItem(title, new Selector(action), key));
+        var main = new NSMenu();
+        main.AddItem(new NSMenuItem { Submenu = app });
+        main.AddItem(new NSMenuItem("Edit") { Submenu = edit });
+        NSApplication.SharedApplication.MainMenu = main;
+    }
+}

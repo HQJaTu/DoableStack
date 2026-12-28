@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The macOS shell (spec/SPEC-macOS.md, option B). Build it on a Mac with build/Build-Mac.ps1, which also adds the
+       sandbox and the signature. Not in DoableStack.slnx: it needs the macOS workload and Xcode. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>DoableStack</AssemblyName>
+    <RootNamespace>DoableStack.Mac</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <!-- A development build is an app of its own beside the one from the App Store (com.hqcodeshop.doablestack): with the
+         same identifier the two would share a container and a device name, and write the same op file. -->
+    <ApplicationId>com.hqcodeshop.doablestack.dev</ApplicationId>
+    <ApplicationTitle>DoableStack</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.0.1</ApplicationDisplayVersion>
+    <PublishAot>true</PublishAot>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableCodeSigning>false</EnableCodeSigning>
+    <CreatePackage>false</CreatePackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DoableStack.Infrastructure\DoableStack.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
