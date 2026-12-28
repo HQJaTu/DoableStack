@@ -34,15 +34,16 @@ public static class PanelRows
         rows.Add(new($"#1 NOW   {stack.Now.Count}/{WorkStack.MaxPerLevel}", PanelSection.Now));
         if (stack.Levels.Count == 0)
             rows.Add(new($"   ({(stack.Inbox.Count > 0 ? "nothing yet: put an Inbox item here with 1 or 2" : howToAdd)})", PanelSection.Now));
-        for (int i = 0; i < stack.Levels.Count; i++)
-        {
-            var section = i switch { 0 => PanelSection.Now, 1 => PanelSection.Next, _ => PanelSection.Stack };
-            if (i == 1) rows.Add(new("#2 NEXT", section));
-            if (i == 2) rows.Add(new("STACK", section));
-            var level = stack.Levels[i];
-            var prefix = (i >= 2 ? $"#{i + 1}  " : "") + (level.Count > 1 ? "┃ " : "  ");
-            foreach (var t in level) rows.Add(new($"{prefix}{t.Title}{LinkMark(t)}", section, t, i));
-        }
+        for (int i = 0; i < stack.Levels.Count; i++) AddLevel(rows, stack.Levels[i], i);
+    }
+
+    private static void AddLevel(List<PanelRow> rows, IReadOnlyList<WorkItem> level, int i)
+    {
+        var section = i switch { 0 => PanelSection.Now, 1 => PanelSection.Next, _ => PanelSection.Stack };
+        if (i == 1) rows.Add(new("#2 NEXT", section));
+        if (i == 2) rows.Add(new("STACK", section));
+        var prefix = (i >= 2 ? $"#{i + 1}  " : "") + (level.Count > 1 ? "┃ " : "  ");
+        foreach (var t in level) rows.Add(new($"{prefix}{t.Title}{LinkMark(t)}", section, t, i));
     }
 
     private static string LinkMark(WorkItem x) => x.SourceLink is null ? "" : "  🔗";
