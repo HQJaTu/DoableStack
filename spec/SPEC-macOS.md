@@ -1,6 +1,6 @@
 # DoableStack for macOS: port specification
 
-**Status: draft, 2026-12-27.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself is not started. The UI is AppKit from C# (option B, §4.2). An upload to TestFlight is the next test.
+**Status: draft, 2026-12-28.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself is not started. The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. Next is the shared code (P0).
 
 `SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
 
@@ -196,6 +196,8 @@ Swift for everything, including the stack rules, op log, merge and compaction.
 
 **B** (§10.2), on one condition: the prototype (P1 in §8) must run **sandboxed and be accepted by TestFlight** before the panel is built. Nearly everything hard in this app is AppKit behaviour, and B reaches it from C# with no bridge. If the sandbox or the upload fails, **C is the fallback**: Core and Infrastructure carry over, and only the prototype is lost.
 
+**The condition was met on 2026-12-28** (§8.1): TestFlight accepted the build, and it passes the tests on both Macs. The fallback is no longer needed.
+
 The alternatives, as they were weighed:
 
 - Choose **A** instead if one shell for Windows and Mac matters more than a native feel.
@@ -210,6 +212,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - **First start asks for the folder**, in **iCloud Drive or OneDrive** (§10, item 11). An open dialog; macOS keeps OneDrive in `~/Library/CloudStorage/OneDrive-Personal` (`OneDrive-<organisation>` for a work account) **[measured]** and iCloud Drive in `~/Library/Mobile Documents/com~apple~CloudDocs`, and the dialog's sidebar shows both. The user picks the existing `Apps/DoableStack` folder, or the cloud folder on a first device. The app stores a *security-scoped bookmark*, so it asks only once: it reopened both clouds' folders after a restart without asking **[measured]**.
 - **iCloud Drive** works as well as OneDrive on the Mac (§8.1) and is what Mac users expect. A stack shared with a Windows PC needs the same cloud on both: OneDrive, or iCloud for Windows, which the Windows app has not been tried with.
 - **"Only on this Mac"** is the other choice, and stores the stack in the app's container.
+- **macOS asks once for access to iCloud Drive**, right after the user has picked a folder there, although the pick was permission enough before. Only the app from TestFlight did this, on both Macs, not the one signed for development **[measured]**. The first access to the folder waits for the answer, so open the storage **off the UI thread**. After *Cancel*, say what is missing and offer to try again; what macOS returns then is **[verify]**, and so is whether OneDrive causes the same prompt.
 - If the bookmark stops working, say so and ask again. **Never fall back silently to a local stack.**
 - **Keep on this device:** the Windows file attributes do nothing here, and OneDrive's [command-line pin](https://learn.microsoft.com/en-us/sharepoint/files-on-demand-mac) is not for a sandboxed app. Ask the user to choose *Always Keep on This Device* in Finder.
 - **Online-only files:** reading one may block while it downloads. Read off the UI thread.
@@ -336,7 +339,7 @@ iMac M1 (iMac21,1), macOS 27.3.1, Xcode 27.3 (27C47), .NET SDK 10.0.405 arm64, w
 | 10 | `ds` through a symbolic link | Pass | |
 | 11 | `claude mcp add … ds mcp`: Claude Code reads the stack | Pass | |
 
-Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. Not yet done: an upload to TestFlight. The user joined the paid Apple Developer Program on 2026-12-26. Its team id is the one the prototype was signed with, so the development certificates and the app group's name stay. Both bundle identifiers (§10.15) were registered on 2026-12-27.
+Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 ms; the CoreCLR bundle is 200 MB, with 175 managed libraries, and its AppKit starts in about 500 ms. The socket path is 61 of 103 bytes. The user joined the paid Apple Developer Program on 2026-12-26. Its team id is the one the prototype was signed with, so the development certificates and the app group's name stay. Both bundle identifiers (§10.15) were registered on 2026-12-27.
 
 **On an Intel Mac** (MacBookPro16,1, macOS 26.7.5, Xcode 26.5, .NET SDK 10.0.405 x64, workload `macos` 26.5.10284, the same certificate, 2026-12-23): tests 1 to 10 pass with Native AOT, in iCloud Drive. OneDrive was not tried there.
 
@@ -357,6 +360,17 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 - The app is 43 to 44 MB for both processors, with `ds` in it. AppKit starts in 64 to 69 ms on the M1 and 92 to 97 ms on the Intel Mac.
 - Task numbers clashed again when both Macs added a task before syncing: a task shown as T18 became T19 seconds later. That is the rule of SPEC §10.21, but with iCloud Drive's delay it will be seen more often.
 
+**From TestFlight** (version 0.0.1, build 11, 2026-12-28): pass, on the M1 (macOS 27.3.1) and the Intel Mac (macOS 26.7.5). GitHub built, signed and uploaded the combined app; Apple's checks found no errors, and the user installed it from TestFlight.
+
+- On both Macs: start in the sandbox, status item, New task with the keys back, the folder reopened after a restart, `ds add` and `ds stack` without a prompt, the spool, `ds mcp` over stdio (11 tools), and tasks added on both listed on both, once each. The test folder was in iCloud Drive; OneDrive was not tried with this build.
+- Apple signs the app and `ds` again (*TestFlight Beta Distribution*). `ds` keeps its app group and its sandbox. The provisioning profiles do not list the group, which was no problem for the upload or on the Macs.
+- One prompt, for access to iCloud Drive, after the folder was picked (§5.1).
+- AppKit starts in 71 to 102 ms on the M1 and 69 to 87 ms on the Intel Mac.
+- App Store Connect asked about encryption before the build could be tested. The answer was *None of the algorithms mentioned above*; from now on `ITSAppUsesNonExemptEncryption` in `Info.plist` gives it. Review it if the app ever gets encryption of its own.
+- The invitation to the tester arrived only after *Resend Invite*.
+
+Not tested in P1: macOS 15 (§10.5).
+
 ## 9. Risks
 
 | Risk | Answer |
@@ -372,7 +386,7 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 ## 10. Decision log
 
 1. **The port has its own spec in the same repository** *(Resolved 2026-12-23)*: `SPEC.md` stays the source of truth for shared behaviour.
-2. **UI technology** *(Resolved 2026-12-27)*: **B, .NET for macOS with AppKit from C#** (§4). The prototype proved it on both Macs (§8.1). C is the fallback if TestFlight refuses the build (§4.2).
+2. **UI technology** *(Resolved 2026-12-27)*: **B, .NET for macOS with AppKit from C#** (§4). The prototype proved it on both Macs (§8.1). TestFlight accepted the build on 2026-12-28, so it is final (§4.2).
 3. **Who it is for** *(Resolved 2026-12-23)*: the public, so the Apple Developer Program membership is needed.
 4. **Distribution** *(Resolved 2026-12-23)*: the Mac App Store (§6). The app is sandboxed from the first prototype. A notarized `.dmg` may come later.
 5. **Minimum macOS** *(Resolved 2026-12-23)*: **macOS 15**, because many Macs in use still run it. No Mac here has it, so a test on 15 is needed before the first release (a tester through TestFlight, or a virtual machine). **Processor** *(Resolved 2026-12-26)*: **Arm64 and Intel from the first release**, in one app, because the P1 tests pass on an Intel Mac with macOS 26 (§8.1), the last version for Intel. The condition, that one app works on both with `ds` included, was met the same day (§8.1). Every release is tested on an Intel Mac too.
@@ -384,5 +398,5 @@ Also measured: the Native AOT bundle is 85 MB and its AppKit starts in about 50 
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
 13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
-14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-27: the workflow is `testflight.yml`, not run yet. Until there is a real app it uploads the prototype under the real identifiers, from the chosen branch, not a tag.)*
+14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-28: the workflow is `testflight.yml`, and its first run succeeded. Until there is a real app it uploads the prototype under the real identifiers, from the chosen branch, not a tag.)*
 15. **Identifiers** *(Resolved 2026-12-27)*: the app is `com.hqcodeshop.doablestack`, which replaces the earlier suggestion `com.doablestack.app`; `ds` is `com.hqcodeshop.doablestack.ds`. The SKU in App Store Connect is `doablestack-macos`: an internal reference that customers do not see and that cannot change.
