@@ -5,11 +5,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <!-- CA1416: the registry code is compiled but never called here. IL2026, IL3050: JSON by reflection under Native AOT;
-         AotCheck tries every kind of it. IL3000: AotJson asks for the empty path on purpose. -->
-    <NoWarn>$(NoWarn);CA1416;IL2026;IL3050;IL3000</NoWarn>
-    <!-- The shared code serialises JSON by reflection. Native AOT turns that off by default. -->
-    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- CA1416: the registry code is compiled but never called here. IL3000: Compiled asks for the empty path on
+         purpose. -->
+    <NoWarn>$(NoWarn);CA1416;IL3000</NoWarn>
+    <!-- The shared code has generated JSON code. With reflection off in ordinary runs too, anything it lacks fails there. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
@@ -18,8 +18,5 @@
              Exclude="$(MSBuildThisFileDirectory)../../src/DoableStack.Infrastructure/obj/**;$(MSBuildThisFileDirectory)../../src/DoableStack.Infrastructure/bin/**"
              LinkBase="Infrastructure" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)../../src/DoableStack.Core/DoableStack.Core.csproj" />
-    <!-- Trimming must keep what the JSON code finds by reflection. -->
-    <TrimmerRootAssembly Include="DoableStack.Core" />
-    <TrimmerRootAssembly Include="$(AssemblyName)" />
   </ItemGroup>
 </Project>

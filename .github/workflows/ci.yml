@@ -115,6 +115,30 @@ jobs:
           retention-days: ${{ github.ref == 'refs/heads/main' && 30 || 5 }}
           if-no-files-found: error
 
+  test-macos:
+    name: Test on macOS
+    # The shared code must work on a Mac as it does on Windows (spec/SPEC-macOS.md, §2.1). macOS 15 is the oldest version
+    # the app supports. A job of its own, because the Macs with Xcode 27 are often all taken, and this needs no Xcode 27.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5.3.0
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Test
+        run: |
+          dotnet test tests/DoableStack.Core.Tests --configuration Release
+          dotnet test tests/DoableStack.Infrastructure.Tests --configuration Release
+
+      # Compiled to native code, as the Mac app is: storage, spool and socket must work there too.
+      - name: Test as native code
+        run: |
+          dotnet publish poc/macos/AotCheck --runtime osx-arm64 --output artifacts/aotcheck
+          ./artifacts/aotcheck/DoableStack.Poc.AotCheck
+
   macos:
     name: Build macOS app
     # The macOS prototype (spec/SPEC-macOS.md), one app for Arm64 and Intel. Unsigned: no secrets here, so it also works
@@ -129,12 +153,6 @@ jobs:
       - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5.3.0
         with:
           dotnet-version: 10.0.405
-
-      # The shared code must work here as it does on Windows (spec/SPEC-macOS.md, §2.1).
-      - name: Test the shared code
-        run: |
-          dotnet test tests/DoableStack.Core.Tests --configuration Release
-          dotnet test tests/DoableStack.Infrastructure.Tests --configuration Release
 
       # The image's default can be another Xcode, and the workload refuses one it was not made for.
       - name: Select Xcode 27.3

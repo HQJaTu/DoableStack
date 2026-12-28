@@ -18,7 +18,6 @@ public sealed class AppSettings
 
 public sealed class SettingsStore
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly string _file;
 
     public SettingsStore(string directory) => _file = Path.Combine(directory, "settings.json");
@@ -32,7 +31,7 @@ public sealed class SettingsStore
         if (!File.Exists(_file)) return new AppSettings();
         try
         {
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_file)) ?? new AppSettings();
+            return JsonSerializer.Deserialize(File.ReadAllText(_file), SettingsTypes.Default.AppSettings) ?? new AppSettings();
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -46,7 +45,7 @@ public sealed class SettingsStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
         var tmp = _file + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(settings, SettingsTypes.Default.AppSettings));
         File.Move(tmp, _file, overwrite: true);
     }
 }

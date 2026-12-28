@@ -6,8 +6,7 @@ using DoableStack.Poc;
 // Two devices on one temporary folder, a compaction, the spool and the pipe: every kind of JSON the app writes and reads.
 var root = Directory.CreateTempSubdirectory("doablestack-aot-").FullName;
 int failures = 0;
-AotJson.Use();
-Console.WriteLine(AotJson.IsNativeAot ? "Runtime: Native AOT" : "Runtime: CoreCLR");
+Console.WriteLine(Compiled.IsNativeAot ? "Runtime: Native AOT" : "Runtime: CoreCLR");
 try
 {
     var place = new StorageLocation(Path.Combine(root, "stack"), StorageKind.Custom, "check");

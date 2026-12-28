@@ -19,11 +19,11 @@ public static class AgentPipe
             await using var pipe = new NamedPipeClientStream(".", pipeName ?? DefaultName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await pipe.ConnectAsync(connectTimeoutMs, cts.Token);
-            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, AddRequest.Json) + "\n");
+            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, AgentTypes.Default.AgentRequest) + "\n");
             await pipe.WriteAsync(bytes, cts.Token);
             await pipe.FlushAsync(cts.Token);
             var line = await ReadLine(pipe, cts.Token);
-            return line is null ? null : JsonSerializer.Deserialize<AgentReply>(line, AddRequest.Json);
+            return line is null ? null : JsonSerializer.Deserialize(line, AgentTypes.Default.AgentReply);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or OperationCanceledException or JsonException)
         {
@@ -94,7 +94,7 @@ public sealed class AgentPipeServer : IDisposable
             cts.CancelAfter(TimeSpan.FromSeconds(10));
             var line = await AgentPipe.ReadLine(pipe, cts.Token);
             var reply = Process(line);
-            await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(reply, AddRequest.Json) + "\n"), cts.Token);
+            await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(reply, AgentTypes.Default.AgentReply) + "\n"), cts.Token);
             await pipe.FlushAsync(cts.Token);
             // Elsewhere the pipe is a Unix socket, which delivers what was written even after it is closed.
             if (OperatingSystem.IsWindows()) pipe.WaitForPipeDrain();
@@ -105,7 +105,7 @@ public sealed class AgentPipeServer : IDisposable
     private AgentReply Process(string? line)
     {
         AgentRequest? req;
-        try { req = line is null ? null : JsonSerializer.Deserialize<AgentRequest>(line, AddRequest.Json); }
+        try { req = line is null ? null : JsonSerializer.Deserialize(line, AgentTypes.Default.AgentRequest); }
         catch (JsonException) { req = null; }
         if (req is null) return new AgentReply(false, "Unreadable request.");
 

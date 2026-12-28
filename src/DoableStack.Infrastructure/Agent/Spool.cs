@@ -14,7 +14,7 @@ public sealed class Spool(string folder)
         Directory.CreateDirectory(folder);
         var name = $"{DateTime.UtcNow.Ticks:d19}-{Guid.NewGuid():N}";
         var tmp = Path.Combine(folder, name + ".tmp");
-        File.WriteAllText(tmp, JsonSerializer.Serialize(request, AddRequest.Json));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(request, AgentTypes.Default.AddRequest));
         File.Move(tmp, Path.Combine(folder, name + ".json")); // appears whole or not at all
     }
 
@@ -27,7 +27,7 @@ public sealed class Spool(string folder)
         foreach (var file in Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal))
         {
             AddRequest? req = null;
-            try { req = JsonSerializer.Deserialize<AddRequest>(File.ReadAllText(file), AddRequest.Json)?.Check().Request; }
+            try { req = JsonSerializer.Deserialize(File.ReadAllText(file), AgentTypes.Default.AddRequest)?.Check().Request; }
             catch (Exception ex) when (ex is JsonException or IOException) { /* req stays null: the file is set aside below */ }
             if (req is null) { MoveAside(file); continue; }
             if (!add(req)) continue;

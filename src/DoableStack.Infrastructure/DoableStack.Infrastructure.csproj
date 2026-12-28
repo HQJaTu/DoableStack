@@ -4,6 +4,8 @@
     <!-- For Windows and macOS (SPEC-macOS §2.1). What only Windows has, such as the registry, is marked with
          SupportedOSPlatform or guarded with OperatingSystem.IsWindows(); the compiler reports the rest (CA1416). -->
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The Mac app is Native AOT: the compiler reports code that would fail there, such as JSON by reflection. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using DoableStack.Core;
 
 namespace DoableStack.Infrastructure;
@@ -20,18 +19,11 @@ public sealed record StampedOp(Hlc Hlc, string Device, long Seq, Op Op)
     });
 }
 
-/// <summary>The contents of <c>device.json</c>. A named type, because Native AOT cannot serialise an anonymous one.</summary>
+/// <summary>The contents of <c>device.json</c>. A named type, because the generated JSON code needs one.</summary>
 internal sealed record DeviceInfo(int FormatVersion, string Name, DateTime CreatedUtc);
 
-internal static class LogJson
+internal static class DeviceFolder
 {
-    public static readonly JsonSerializerOptions Options = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() }, // WorkState as "Inbox"/"Stack"/..., readable in the files
-    };
-
     // What Windows refuses in a file name. Path.GetInvalidFileNameChars() depends on the system it runs on: a Mac allows all
     // but "/", and would make a shared folder that Windows and OneDrive refuse (SPEC-macOS §2.1).
     private const string NotInFileNames = "\"<>|:*?\\/";
@@ -56,7 +48,7 @@ public sealed class FileOpLog
 
     public FileOpLog(string root, string deviceName)
     {
-        DeviceName = LogJson.SafeName(deviceName);
+        DeviceName = DeviceFolder.SafeName(deviceName);
         DeviceDirectory = Path.Combine(root, "devices", DeviceName);
     }
 
@@ -71,7 +63,7 @@ public sealed class FileOpLog
         var deviceFile = Path.Combine(DeviceDirectory, "device.json");
         if (DevicesReader.ReadFormatVersion(deviceFile) < FormatVersion) // new, or written by an older build: say what reads it now
             File.WriteAllText(deviceFile, JsonSerializer.Serialize(
-                new DeviceInfo(FormatVersion, DeviceName, DateTime.UtcNow), LogJson.Options));
+                new DeviceInfo(FormatVersion, DeviceName, DateTime.UtcNow), LogTypes.Default.DeviceInfo));
     }
 
     /// <summary>Appends one entry and forces it to disk before returning. A line torn by an earlier crash is closed off with a
@@ -79,7 +71,7 @@ public sealed class FileOpLog
     public void Append(LogEntry entry)
     {
         var path = Path.Combine(DeviceDirectory, $"ops-{entry.Op.At.ToUniversalTime():yyyy-MM}.jsonl");
-        var line = JsonSerializer.Serialize(entry, LogJson.Options) + "\n";
+        var line = JsonSerializer.Serialize(entry, LogTypes.Default.LogEntry) + "\n";
         Directory.CreateDirectory(DeviceDirectory);
         using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
         if (fs.Length > 0 && !EndsWithNewline(path)) fs.WriteByte((byte)'\n');
@@ -190,7 +182,7 @@ public sealed class DevicesReader
                 if (line.Length == 0) continue;
                 try
                 {
-                    var e = JsonSerializer.Deserialize<LogEntry>(line, LogJson.Options);
+                    var e = JsonSerializer.Deserialize(line, LogTypes.Default.LogEntry);
                     if (e?.Op is null) { skipped++; continue; }
                     var hlc = Hlc.TryParse(e.Hlc, out var h) ? h : Hlc.FromTime(e.Op.At);
                     entries.Add(new StampedOp(hlc, device, e.Seq, e.Op));
