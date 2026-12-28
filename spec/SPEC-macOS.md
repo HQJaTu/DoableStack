@@ -119,7 +119,7 @@ git --version
 ### 3.5 Assets
 
 - [ ] **App icon**: `.icns` made from `img/Logo ver3/DoableStack Logo.png` (1024 px).
-- [ ] **Menu bar icon**: a new single-colour template image with transparency (about 18 pt, at 1x and 2x). The colour logo does not suit a menu bar, and macOS recolours a template image for light and dark by itself.
+- [x] **Menu bar icon**: a single-colour template image with transparency (18 pt, at 1x and 2x) in `src/DoableStack.Mac/Resources`; the large original is in `img/Mac`. The colour logo does not suit a menu bar, and macOS recolours a template image for light and dark by itself.
 - [ ] Screenshots for the README and website.
 
 ### 3.6 GitHub
@@ -231,7 +231,9 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - **The panel's highlight stays close** when its task goes away: the next listed task below, or else above. A jump to the top would let a second key in a hurry hit a task in Now.
 - **A text box never opens with its text selected** (§10.19).
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
-- **Still missing beside Windows:** the pin (SPEC §5.4), drag and drop, clicking a link in the list, Settings, and our own menu bar icon; the system symbol used meanwhile was mistaken for another app's.
+- **Pin** (SPEC §5.4): a button in the title bar, and an entry in the right-click menu. It has no key, as on Windows (`P` is reserved for *Place…*). A pinned panel does not hide with the app (`CanHide`), because the app hides itself to give the keys back; macOS then still activates the previous app **[measured]**. It also stays on top of a full-screen app, which the user wants. New task gives them to the panel only when it was opened from there.
+- **Menu bar icon:** the logo's four bars and tick in one colour (§10.20). A warning triangle takes its place while there is a problem to read.
+- **Still missing beside Windows:** drag and drop, clicking a link in the list, and Settings.
 
 ### 5.3 Global shortcuts
 
@@ -382,6 +384,8 @@ Not tested in P1: macOS 15 (§10.5).
 
 On the M1 (macOS 27.3.1), a development build signed by `build/Build-Mac.ps1`: all 17 tests pass, after seven fixes made along the way (§5.2 has what they taught). They cover choosing and reopening the folder in iCloud Drive, New task from a window and a full-screen app with the keys going back, every key of the panel, Undo, both menus, light and dark, and a task from the Intel Mac arriving 7 seconds after it was written. Both Macs had given out T29 at the same time, and the later task became T33, as SPEC §10.21 says.
 
+The four-bar icon and the pin came next and pass 11 more tests on the same Mac. macOS ignored `ContentTintColor` on the button in the title bar, so the pin's colour is part of its image.
+
 Not tested: this app on Intel or on macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
 ## 9. Risks
@@ -417,3 +421,4 @@ Not tested: this app on Intel or on macOS 15, *Don't Allow* in the question abou
 17. **Test folders only until P2 is done** *(Resolved 2026-12-28)*: the app opens only a folder with "poc" or "test" in its name, so an unfinished version cannot reach the stack in daily use. The check goes before the two weeks of shared use in P2.
 18. **The development build is an app of its own** *(Resolved 2026-12-28)*: `com.hqcodeshop.doablestack.dev`. With the App Store's identifier the two would share a container and a device name, and write one op file.
 19. **Text boxes open with the cursor at the end** *(Resolved 2026-12-28)*: in *Edit* and in a New task draft. With the text selected, as AppKit does it, one accidental key replaces a task's title, while a stray letter at the end is easy to fix. Windows still selects the title in *Edit* and still moves the highlight to the top (§5.2); both are to follow the Mac.
+20. **Menu bar icon** *(Resolved 2026-12-28)*: the logo with all **four bars** and the tick, in one colour. A version with three bars is clearer at this size, but looks too much like the system symbol of the first version, which was mistaken for another app's.

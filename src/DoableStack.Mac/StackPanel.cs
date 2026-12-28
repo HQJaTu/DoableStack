@@ -9,6 +9,7 @@ namespace DoableStack.Mac;
 /// offers to choose one.</summary>
 internal sealed class StackPanel : NSPanel
 {
+    private const string PinnedKey = "pinned";
     private const string Help = "1 Now solo · 2 Now parallel · 3 Next · ⇧3 join Next · 4 Bottom · D done · ⇧D whole level · W wait · ⌫ drop · N or + add · E edit · O open link · ⌥↑↓ move · ⌘Z undo · ⌘Q quit · right-click for a menu · Esc close";
 
     private readonly WorkStack _stack;
@@ -19,6 +20,7 @@ internal sealed class StackPanel : NSPanel
     private readonly NSStackView _noStack;
     private readonly NSTextField _message = NSTextField.CreateWrappingLabel("");
     private readonly NSButton _retry;
+    private readonly NSButton _pin = new();
     private IReadOnlyList<PanelRow> _rows = [];
     private bool _told; // _status holds a problem, not the help text
 
@@ -53,6 +55,15 @@ internal sealed class StackPanel : NSPanel
 
         WindowShouldClose = _ => { Finish(); return false; }; // the close button only puts the panel away
 
+        _pin.Title = "";
+        _pin.Bordered = false;
+        _pin.ImagePosition = NSCellImagePosition.ImageOnly;
+        _pin.RefusesFirstResponder = true; // the list keeps the keys
+        _pin.Activated += (_, _) => Pinned = !Pinned;
+        _pin.SetFrameSize(new CGSize(32, 22));
+        AddTitlebarAccessoryViewController(new NSTitlebarAccessoryViewController { View = _pin, LayoutAttribute = NSLayoutAttribute.Trailing });
+        ShowPin();
+
         Layout();
         _stack.Changed += Refresh;
         _folder.Changed += Refresh;
@@ -69,6 +80,27 @@ internal sealed class StackPanel : NSPanel
     public event Action? Finished;
 
     public override bool CanBecomeKeyWindow => true;
+
+    /// <summary>Stays open when the user clicks elsewhere (SPEC §5.4). Esc, the shortcut and the close button still close it.</summary>
+    public bool Pinned
+    {
+        get => NSUserDefaults.StandardUserDefaults.BoolForKey(PinnedKey);
+        private set
+        {
+            NSUserDefaults.StandardUserDefaults.SetBool(value, PinnedKey);
+            ShowPin();
+        }
+    }
+
+    private void ShowPin()
+    {
+        // The app hides itself to give the keys back to the previous one, and would take a pinned panel along.
+        CanHide = !Pinned;
+        // The colour is part of the image: in the title bar macOS draws the button in black whatever its ContentTintColor.
+        _pin.Image = NSImage.GetSystemSymbol(Pinned ? "pin.fill" : "pin", "Pin")?
+            .GetImage(NSImageSymbolConfiguration.Create(Pinned ? NSColor.ControlAccent : NSColor.SecondaryLabel));
+        _pin.ToolTip = Pinned ? "Pinned: the panel stays open when you click elsewhere" : "Pin: keep the panel open when you click elsewhere";
+    }
 
     public void Toggle()
     {
@@ -361,6 +393,7 @@ internal sealed class StackPanel : NSPanel
             }
             Add("New task…  (N)", () => panel.AddRequested?.Invoke());
             Add("Undo  (⌘Z)", () => stack.Undo(), stack.CanUndo);
+            Add(panel.Pinned ? "Unpin the panel" : "Pin: keep the panel open", () => panel.Pinned = !panel.Pinned);
         }
     }
 }

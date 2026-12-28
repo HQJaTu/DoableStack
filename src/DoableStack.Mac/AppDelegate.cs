@@ -14,8 +14,10 @@ internal sealed class AppDelegate : NSApplicationDelegate
     private NewTaskWindow _newTask = null!;
     private NSStatusItem _icon = null!;
     private NSMenu _menu = null!;
+    private NSImage? _logo;
     private bool _problem;
     private bool _justOpened;
+    private bool _backToPanel; // New task was opened from the panel, so the panel gets the keys back
 
     public override void DidFinishLaunching(NSNotification notification)
     {
@@ -50,12 +52,12 @@ internal sealed class AppDelegate : NSApplicationDelegate
         return false;
     }
 
-    // A click into another app puts both windows away. A New task draft stays in its box. Until a stack is open the panel stays:
-    // it is all a new user has to go by, and macOS itself may be asking for access.
+    // A click into another app puts both windows away, except a pinned panel. A New task draft stays in its box. Until a stack is
+    // open the panel stays: it is all a new user has to go by, and macOS itself may be asking for access.
     public override void DidResignActive(NSNotification notification)
     {
         if (Dialogs.IsOpen || _justOpened || _folder.State != FolderState.Open) return;
-        _panel.OrderOut(null);
+        if (!_panel.Pinned) _panel.OrderOut(null);
         _newTask.OrderOut(null);
     }
 
@@ -75,12 +77,15 @@ internal sealed class AppDelegate : NSApplicationDelegate
     // Without an open folder a new task would be lost, so the panel says what is missing instead.
     private void AddTask()
     {
-        if (_folder.State == FolderState.Open) _newTask.Open(); else _panel.Open();
+        if (_folder.State != FolderState.Open) { _panel.Open(); return; }
+        if (!_newTask.IsVisible) _backToPanel = _panel.IsKeyWindow;
+        _newTask.Open();
     }
 
     private void OnNewTaskFinished()
     {
-        if (_panel.IsVisible) _panel.Open(); else GiveFocusBack();
+        // A pinned panel can be in view while the user works in another app: then that app gets the keys back.
+        if (_backToPanel && _panel.IsVisible) _panel.Open(); else GiveFocusBack();
     }
 
     // Only ever after a key or click of the user. The newer Activate() is a request that macOS refuses after a click on the menu
@@ -125,6 +130,8 @@ internal sealed class AppDelegate : NSApplicationDelegate
     // Left-click opens the panel, right-click the menu.
     private void MenuBarIcon()
     {
+        _logo = NSImage.ImageNamed("MenuBarIcon");
+        if (_logo is not null) { _logo.Template = true; _logo.AccessibilityDescription = "DoableStack"; } // macOS colours a template for light and dark
         _icon = NSStatusBar.SystemStatusBar.CreateStatusItem(NSStatusItemLength.Square);
         // AppKit takes a mask here, but the binding types it as NSEventType: LeftMouseUp | RightMouseUp as types is 6, which
         // as a mask means left down and left up, so a left-click fired twice and a right-click never.
@@ -151,7 +158,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
     private void ShowState()
     {
         var wrong = _problem || _folder.State == FolderState.Failed;
-        _icon.Button!.Image = NSImage.GetSystemSymbol(wrong ? "exclamationmark.triangle" : "square.stack.3d.up", "DoableStack");
+        _icon.Button!.Image = wrong ? NSImage.GetSystemSymbol("exclamationmark.triangle", "DoableStack: problem") : _logo;
         var now = _stack.Now.Count > 0 ? $"\nNow: {string.Join(" · ", _stack.Now.Select(x => x.Title))}" : "";
         var inbox = _stack.Inbox.Count > 0 ? $"\n{_stack.Inbox.Count} in Inbox" : "";
         _icon.Button.ToolTip = $"DoableStack{now}{inbox}";
