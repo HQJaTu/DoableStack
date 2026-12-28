@@ -106,6 +106,107 @@ $id = @{ IdentityName = '<Package/Identity/Name>'; Publisher = '<CN=...>' }
 
 The result is `artifacts\DoableStack-0.2.0.msix`, not signed. Partner Center signs it when you upload it.
 
+## Developing on macOS
+
+The macOS port is at the prototype stage: [spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan, `poc/macos/` the prototype. The Windows app does not build on a Mac.
+
+### 1. Set up the Mac, once
+
+These first commands go in Terminal, because PowerShell is not there yet.
+
+1. **Check the system:** `sw_vers -productVersion` and `uname -m`. You need macOS 26.6 or later and `arm64`, because Xcode 27 needs both. An Intel Mac can build and run the prototype too, with Xcode 26 and another workload (step 4).
+2. **Xcode 27.3** from the App Store. Open it once and accept the licence, then:
+
+   ```sh
+   sudo xcode-select --switch /Applications/Xcode.app
+   sudo xcodebuild -runFirstLaunch
+   xcodebuild -version
+   ```
+
+3. **.NET 10 SDK**, the Arm64 installer from <https://dotnet.microsoft.com/download/dotnet/10.0>. Open a new Terminal window afterwards. Take 10.0.405 or a later 10.0.4xx. `global.json` keeps the repository on .NET 10, so a newer .NET beside it does no harm, but a `dotnet` command sees only the SDKs in its own folder. If Homebrew's comes first on the PATH, it does not find .NET 10, and installing .NET 10 again does not help. `dotnet --version` in the repository must say 10.0.4xx; if not, put Microsoft's first, in PowerShell:
+
+   ```powershell
+   $env:PATH = "/usr/local/share/dotnet:$env:PATH"
+   $env:DOTNET_ROOT = "/usr/local/share/dotnet"
+   ```
+
+   That is for the open window only. `Build-Poc.ps1` does it by itself.
+4. **The macOS workload**, the version that belongs to Xcode 27.3:
+
+   ```sh
+   sudo dotnet workload install macos --version 10.0.405.2
+   ```
+
+   On an Intel Mac, with the x64 SDK: `--version 10.0.301.1` for Xcode 26.5, `10.0.401` for Xcode 26.6.
+
+   Xcode and the workload must match. If the build says it needs another Xcode, install that one, or the workload for yours ([list](https://github.com/dotnet/macios/releases)). Turn off automatic updates of Xcode in the App Store's settings.
+5. **PowerShell 7**, as a .NET tool:
+
+   ```sh
+   dotnet tool install --global PowerShell --version 7.6.11
+   ~/.dotnet/tools/pwsh
+   ```
+
+6. **A signing certificate:** Xcode → Settings → Accounts → add your Apple Account → *Manage Certificates* → **+** → *Apple Development*. A free account is enough here. Check it with `security find-identity -v -p codesigning`.
+7. **OneDrive**, signed in, with an empty folder for tests called `DoableStack-poc`. **Never use the real `Apps/DoableStack` folder**; the prototype refuses a folder without "poc" in its name.
+
+8. **The repository** can be a clone on the Mac's own disk or on an SMB share that other computers use too; `Build-Poc.ps1` signs the app on the local disk either way. On a share, two things to know:
+   - SMB keeps no symbolic links, so Git shows `website/privacy` as changed (`T`, a type change). Never commit that change.
+   - The Mac can see old file sizes there; once this made Git report a damaged repository that was not. If it happens, unmount and mount the share again before repairing anything.
+
+### 2. Build and run the prototype
+
+In PowerShell (`pwsh`), from the repository root:
+
+```powershell
+dotnet test tests/DoableStack.Core.Tests
+dotnet publish poc/macos/AotCheck -r osx-arm64 -o artifacts/aotcheck
+./artifacts/aotcheck/DoableStack.Poc.AotCheck
+./poc/macos/Build-Poc.ps1 -Run
+./poc/macos/Build-Poc.ps1 -Runtime CoreClr -Run
+```
+
+On a network share, give `dotnet test` and `dotnet publish` `--artifacts-path ~/Library/Caches/DoableStackBuild`: the `bin` and `obj` folders there are shared with the other computers' builds, and the test run aborted on them.
+
+The last line builds the same app with the ordinary .NET runtime, which was reported to abort in the sandbox; on macOS 27.3 it runs (SPEC-macOS §8.1). The app ships with Native AOT. Quit the first app before it (right-click **DS** in the menu bar → Quit).
+
+### 3. What to test
+
+The app's window lists what it finds, `OK` or `FAIL`; **Copy report** copies it. Run the `NativeAot` build again and try:
+
+| | Do this | Expected |
+|---|---|---|
+| 1 | Start it | `Sandboxed as com.doablestack.poc`, `AppKit started` |
+| 2 | Left-click and right-click **DS** | The window toggles; the menu opens |
+| 3 | Put the cursor in TextEdit, press `⌃⌥⌘N`, type, press Enter, go on typing | The task is added, and the typing goes on in TextEdit without a click. Also with a full-screen app |
+| 4 | `⌘V` in the New task box | Pastes |
+| 5 | *Choose test folder…*: a `DoableStack-poc` folder in iCloud Drive or OneDrive (not inside `Apps`) | `Shared storage opened`; an ops file appears in the folder on the web |
+| 6 | Quit and start again | `Remembered folder opened without asking`, and the tasks are back |
+| 7 | Add a small file to the test folder on another device or on the web | `Changed file`, **with** a file event. Note how long it took |
+| 8 | `ds`, with the path the script printed: `& $ds add "From ds"`, then `& $ds stack` | The task is in the window. No permission prompt |
+| 9 | Quit the app, `& $ds add "Spooled"`, start it | `1 task(s) taken from the spool` |
+| 10 | `New-Item -ItemType SymbolicLink -Path ~/ds-poc -Target $ds`, then `~/ds-poc stack` | Works through a link too |
+| 11 | `claude mcp add doablestack-poc -- $ds mcp`, then ask Claude Code what is on the stack | It reads the prototype's stack. Afterwards: `claude mcp remove doablestack-poc` |
+
+For 8 to 11, first: `$ds = "$HOME/Library/Caches/DoableStackPoc/NativeAot/DoableStackPoc.app/Contents/Helpers/ds.app/Contents/MacOS/ds"`. The script builds the app there, on the Mac's own disk, because `codesign` refuses a bundle on a network share.
+
+When these pass, the app can go to TestFlight.
+
+### 4. Uploading to TestFlight
+
+The workflow *TestFlight* (Actions → TestFlight → *Run workflow*) builds the app, signs it and uploads it. GitHub offers it once it is on `main`. It gets its secrets from the environment `app-store` (Settings → Environments), where every run waits for your approval:
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATES_P12` | The *Apple Distribution* and *Mac Installer Distribution* certificates with their private keys, in one `.p12` file, as base64 |
+| `MACOS_CERTIFICATES_PASSWORD` | The password of that file |
+| `MACOS_APP_PROFILE` | The *Mac App Store Connect* provisioning profile for `com.hqcodeshop.doablestack`, as base64 |
+| `MACOS_DS_PROFILE` | The same for `com.hqcodeshop.doablestack.ds` |
+| `ASC_KEY` | The App Store Connect API key, the text of the `.p8` file |
+| `ASC_KEY_ID`, `ASC_ISSUER_ID` | The key's id, and the issuer id shown above the list of keys |
+
+Make both profiles with the *Apple Distribution* certificate that is in the `.p12` file. The download must end in `.provisionprofile`: a `.mobileprovision` file is an iOS profile, made with *App Store Connect* instead of *Mac App Store Connect*. The certificates and profiles last one year; make new ones and replace the secrets before that. Never keep the files in the repository, on the network share or in a cloud folder.
+
 ## Making a change
 
 1. Work on a branch. `main` is protected: nobody pushes to it directly, admins included.
@@ -114,6 +215,16 @@ The result is `artifacts\DoableStack-0.2.0.msix`, not signed. Partner Center sig
    - **What kind of change**, for the release notes: `enhancement`, `bug` or `documentation`.
    - **Which version**, if not the next patch: see the table below.
 4. Squash-merge when the checks pass. The only merge method is squash; the branch is deleted.
+
+## Contributing
+
+DoableStack is under the GNU GPL version 3 with an [App Store permission](LICENSE-APP-STORE.md). By contributing you agree that:
+
+- **You may contribute it.** You wrote it, or it is under a licence that allows this, and nobody else, such as an employer, has rights that prevent it.
+- **It gets the same licence:** the GNU GPL version 3 *with* the App Store permission. You keep your copyright.
+- **You say so in each commit**, unless you are the project's owner, with a `Signed-off-by` line (`git commit -s`). It stands for the points above and the [Developer Certificate of Origin](https://developercertificate.org/).
+
+A pull request from anyone but the project's owner is not merged without the sign-off: one contribution without the App Store permission would stop the app from being published there. A new library must have a licence that allows it too (MIT, BSD or Apache 2.0; not the GPL).
 
 ## Versions and tags
 

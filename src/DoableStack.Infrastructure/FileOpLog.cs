@@ -20,6 +20,9 @@ public sealed record StampedOp(Hlc Hlc, string Device, long Seq, Op Op)
     });
 }
 
+/// <summary>The contents of <c>device.json</c>. A named type, because Native AOT cannot serialise an anonymous one.</summary>
+internal sealed record DeviceInfo(int FormatVersion, string Name, DateTime CreatedUtc);
+
 internal static class LogJson
 {
     public static readonly JsonSerializerOptions Options = new()
@@ -65,7 +68,7 @@ public sealed class FileOpLog
         var deviceFile = Path.Combine(DeviceDirectory, "device.json");
         if (DevicesReader.ReadFormatVersion(deviceFile) < FormatVersion) // new, or written by an older build: say what reads it now
             File.WriteAllText(deviceFile, JsonSerializer.Serialize(
-                new { formatVersion = FormatVersion, name = DeviceName, createdUtc = DateTime.UtcNow }, LogJson.Options));
+                new DeviceInfo(FormatVersion, DeviceName, DateTime.UtcNow), LogJson.Options));
     }
 
     /// <summary>Appends one entry and forces it to disk before returning. A line torn by an earlier crash is closed off with a

@@ -3,5 +3,8 @@
        names, so switching to another set is this one line, plus the README and DoableStack.slnx links. -->
   <PropertyGroup>
     <DoableStackLogoDir>$(MSBuildThisFileDirectory)img\Logo ver3\</DoableStackLogoDir>
+    <!-- This repository has SHA-256 object ids, and Source Link (part of the SDK) stops the build on any commit id that is
+         not 40 characters long. Nothing here publishes debugging packages, which is what it is for. -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>

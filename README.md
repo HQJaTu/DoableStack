@@ -66,6 +66,7 @@ The local version (milestone M1) is in daily use and stable: the stack, the pane
 - [spec/TODO.md](spec/TODO.md): the handover: current state, what is unverified, what comes next.
 - [DEVELOPMENT.md](DEVELOPMENT.md): for developers: pull requests, version tags and releases.
 - [PRIVACY.md](PRIVACY.md): the privacy policy: what the app stores, where, and how to delete it.
+- [LICENSE](LICENSE): the GNU GPL version 3, with an [App Store permission](LICENSE-APP-STORE.md).
 - [CLAUDE.md](CLAUDE.md): guidance for working on the code with Claude Code.
 - [claude-code/README.md](claude-code/README.md): Claude Code setup: the MCP server and the `/ds-*` commands.
 

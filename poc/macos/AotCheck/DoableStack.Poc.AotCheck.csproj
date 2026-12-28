@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Does the shared storage and pipe code survive Native AOT? Runs on Linux and macOS:
+       dotnet publish poc/macos/AotCheck -r <osx-arm64|linux-x64>, then run the program it makes. -->
+  <Import Project="../Shared.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>DoableStack.Poc</RootNamespace>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+</Project>

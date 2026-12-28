@@ -1,0 +1,122 @@
+name: TestFlight
+
+# Run by hand: builds the macOS app, signs it and uploads it to TestFlight (spec/SPEC-macOS.md, §10.14). For now that is the
+# prototype, to learn whether Apple accepts this kind of app, so it builds the branch or tag chosen under "Use workflow from".
+#
+# The secrets belong to the environment app-store, which asks for an approval before each run gets them. DEVELOPMENT.md,
+# "Uploading to TestFlight", says what they are and how to make them.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to show in TestFlight, e.g. 0.0.1'
+        required: true
+        default: '0.0.1'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: testflight
+
+jobs:
+  upload:
+    name: Build, sign and upload
+    environment: app-store
+    # Runner, Xcode and workload belong together, here and in ci.yml: change all three, or none.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5.3.0
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Select Xcode 27.3
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+
+      - name: Install the macOS workload for Xcode 27.3
+        run: dotnet workload install macos --version 10.0.405.2
+
+      # The other test projects need Windows.
+      - name: Test
+        run: dotnet test tests/DoableStack.Core.Tests --configuration Release
+
+      # A keychain of its own, with a password nobody knows, deleted at the end.
+      - name: Put the certificates in a keychain
+        shell: pwsh
+        env:
+          CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
+          APP_PROFILE: ${{ secrets.MACOS_APP_PROFILE }}
+          DS_PROFILE: ${{ secrets.MACOS_DS_PROFILE }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach( $name in 'CERTIFICATES', 'PASSWORD', 'APP_PROFILE', 'DS_PROFILE' )
+          {
+            if( -not [Environment]::GetEnvironmentVariable( $name ) ) { throw "The secret for $name is not set in the environment app-store." }
+          }
+          $dir = "$env:RUNNER_TEMP/signing"
+          New-Item $dir -ItemType Directory | Out-Null
+          [IO.File]::WriteAllBytes( "$dir/certificates.p12", [Convert]::FromBase64String( $env:CERTIFICATES ) )
+          [IO.File]::WriteAllBytes( "$dir/app.provisionprofile", [Convert]::FromBase64String( $env:APP_PROFILE ) )
+          [IO.File]::WriteAllBytes( "$dir/ds.provisionprofile", [Convert]::FromBase64String( $env:DS_PROFILE ) )
+          $keychain = "$dir/signing.keychain-db"
+          $keychainPassword = [Guid]::NewGuid().ToString()
+          security create-keychain -p $keychainPassword $keychain
+          security set-keychain-settings -lut 3600 $keychain
+          security unlock-keychain -p $keychainPassword $keychain
+          security import "$dir/certificates.p12" -k $keychain -f pkcs12 -P $env:PASSWORD -T /usr/bin/codesign -T /usr/bin/productbuild
+          Remove-Item "$dir/certificates.p12"
+          # Without this, codesign waits for a click on a permission window.
+          security set-key-partition-list -S 'apple-tool:,apple:' -s -k $keychainPassword $keychain | Out-Null
+          security list-keychains -d user -s $keychain login.keychain-db
+          $found = security find-identity -v $keychain | Out-String
+          foreach( $certificate in 'Apple Distribution', '3rd Party Mac Developer Installer' )
+          {
+            if( $found -notmatch $certificate ) { throw "The .p12 file has no valid '$certificate' certificate with its private key." }
+          }
+
+      - name: Build, sign and pack
+        id: build
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          # A re-run of the same run gets a new number too: App Store Connect takes each only once.
+          BUILD_NUMBER: ${{ github.run_number }}${{ github.run_attempt }}
+        run: |
+          $dir = "$env:RUNNER_TEMP/signing"
+          ./poc/macos/Build-Poc.ps1 -Store -Version $env:VERSION -BuildNumber $env:BUILD_NUMBER -AppProfile "$dir/app.provisionprofile" -DsProfile "$dir/ds.provisionprofile"
+          "pkg=$PWD/artifacts/DoableStack-$env:VERSION-$env:BUILD_NUMBER.pkg" >> $env:GITHUB_OUTPUT
+
+      - name: Check and upload
+        shell: pwsh
+        env:
+          PKG: ${{ steps.build.outputs.pkg }}
+          KEY: ${{ secrets.ASC_KEY }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          foreach( $name in 'KEY', 'KEY_ID', 'ISSUER_ID' )
+          {
+            if( -not [Environment]::GetEnvironmentVariable( $name ) ) { throw "The secret ASC_$name is not set in the environment app-store." }
+          }
+          # altool looks for the key in this folder, under this name.
+          $keys = "$HOME/.appstoreconnect/private_keys"
+          New-Item $keys -ItemType Directory -Force | Out-Null
+          Set-Content "$keys/AuthKey_$env:KEY_ID.p8" $env:KEY
+          foreach( $action in '--validate-app', '--upload-app' )
+          {
+            xcrun altool $action -f $env:PKG -t macos --apiKey $env:KEY_ID --apiIssuer $env:ISSUER_ID
+            if( $LASTEXITCODE ) { throw "altool $action failed (exit code $LASTEXITCODE)." }
+          }
+
+      - name: Remove the keys
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP/signing"
+          if( Test-Path "$dir/signing.keychain-db" ) { security delete-keychain "$dir/signing.keychain-db" }
+          Remove-Item $dir, "$HOME/.appstoreconnect/private_keys" -Recurse -Force -ErrorAction Ignore

@@ -44,7 +44,7 @@ The app is **DoableStack** (formerly DoStack, before that Work Queue; renamed 20
 - WinUI 3 was **not** used because no WinUI templates or workload are installed here. The WPF-vs-WinUI decision stays open until the M0 evaluation (SPEC §8).
 - The app uses WinForms only for the tray icon, so the WinForms and `System.Drawing` implicit usings are removed in the csproj to avoid type clashes with WPF. Import them explicitly where needed, as `TrayApp.cs` does.
 
-`spec/SPEC.md` is the source of truth; `spec/TODO.md` is the handover (current state, unverified items, backlog, how the user likes to work). Read both first in a new session. SPEC §10 is a **decision log**: every open question is marked *Resolved* or *Deferred* with a date. A later decision that overrides an earlier one is recorded by marking the earlier one *superseded*, not by deleting it. Keep that convention when changing the spec, and update every section that an answer affects, not only §10.
+`spec/SPEC.md` is the source of truth; `spec/TODO.md` is the handover (current state, unverified items, backlog, how the user likes to work). Read both first in a new session. `spec/SPEC-macOS.md` is the draft spec of the macOS port, with its own decision log. SPEC §10 is a **decision log**: every open question is marked *Resolved* or *Deferred* with a date. A later decision that overrides an earlier one is recorded by marking the earlier one *superseded*, not by deleting it. Keep that convention when changing the spec, and update every section that an answer affects, not only §10.
 
 ## Coding rules
 
