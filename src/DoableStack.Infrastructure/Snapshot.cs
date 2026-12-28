@@ -38,7 +38,7 @@ public static class SnapshotFile
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var s = JsonSerializer.Deserialize<Snapshot>(fs, LogJson.Options)
+            var s = JsonSerializer.Deserialize(fs, LogTypes.Default.Snapshot)
                     ?? throw new JsonException("empty file");
             if (s.State is null || s.Covered is null) throw new JsonException("incomplete snapshot");
             return s with { Covered = new Dictionary<string, long>(s.Covered, StringComparer.OrdinalIgnoreCase) };
@@ -55,7 +55,7 @@ public static class SnapshotFile
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, FileName);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot, LogJson.Options));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(snapshot, LogTypes.Default.Snapshot));
         File.Move(tmp, path, overwrite: true);
     }
 }

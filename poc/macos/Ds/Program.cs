@@ -10,7 +10,6 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        AotJson.Use();
         AgentTools tools;
         try
         {

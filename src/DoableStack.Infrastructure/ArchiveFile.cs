@@ -31,7 +31,7 @@ public static class ArchiveFile
             foreach (var x in year)
                 text.Append(JsonSerializer.Serialize(
                     new ArchiveLine(x.Id, x.Number, x.Title, x.State, x.SourceText, x.SourceLink, x.CreatedUtc, x.CompletedUtc),
-                    LogJson.Options)).Append('\n');
+                    LogTypes.Default.ArchiveLine)).Append('\n');
             File.AppendAllText(Path.Combine(dir, $"done-{year.Key}.jsonl"), text.ToString());
         }
     }
@@ -49,7 +49,7 @@ public static class ArchiveFile
                 if (line.Length == 0) continue;
                 try
                 {
-                    var a = JsonSerializer.Deserialize<ArchiveLine>(line, LogJson.Options);
+                    var a = JsonSerializer.Deserialize(line, LogTypes.Default.ArchiveLine);
                     if (a is not null && seen.Add(a.Id)) all.Add(a);
                 }
                 catch (JsonException) { /* a torn line: the rest of the archive is still useful */ }
