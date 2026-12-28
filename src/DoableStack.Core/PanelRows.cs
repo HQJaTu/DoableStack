@@ -8,6 +8,9 @@ public sealed record PanelRow(string Text, PanelSection Section, WorkItem? Item 
 {
     /// <summary>The short name shown at the right of a task ("T17"); commands accept it.</summary>
     public string Tag => Item is null ? "" : $"T{Item.Number}";
+
+    /// <summary>A header or a hint: it cannot be selected.</summary>
+    public bool Header => Item is null;
 }
 
 /// <summary>What the panel lists, from top to bottom (SPEC §5.4): #1 NOW, #2 NEXT, the rest of the stack, Waiting, Inbox.</summary>
@@ -27,6 +30,26 @@ public static class PanelRows
         // ⬇ = captured as "later" (Claude Code /ds-later)
         foreach (var x in stack.Inbox) rows.Add(new($"  {(x.LowPriority ? "⬇ " : "")}{x.Title}{LinkMark(x)}", PanelSection.Inbox, x));
         return rows;
+    }
+
+    /// <summary>The row to select when <paramref name="before"/>, with row <paramref name="at"/> selected, becomes
+    /// <paramref name="now"/>; -1 when there is no task. The selection stays with its task. When that is gone, it goes to the next
+    /// one below that is still listed, or else above: a jump to the top would let the next key hit a task in Now that nobody chose.</summary>
+    public static int KeepSelection(IReadOnlyList<PanelRow> before, int at, IReadOnlyList<PanelRow> now)
+    {
+        if (at >= 0 && at < before.Count)
+            foreach (var row in before.Skip(at).Concat(before.Take(at).Reverse()))
+            {
+                var same = row.Item is null ? -1 : IndexOf(now, r => r.Item?.Id == row.Item.Id);
+                if (same >= 0) return same;
+            }
+        return IndexOf(now, r => !r.Header);
+    }
+
+    private static int IndexOf(IReadOnlyList<PanelRow> rows, Func<PanelRow, bool> match)
+    {
+        for (int i = 0; i < rows.Count; i++) if (match(rows[i])) return i;
+        return -1;
     }
 
     private static void AddStack(List<PanelRow> rows, WorkStack stack, string howToAdd)

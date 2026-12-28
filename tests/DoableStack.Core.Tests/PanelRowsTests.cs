@@ -47,4 +47,59 @@ public class PanelRowsTests
         Assert.Equal([-1, 0, -1, -1], rows.Select(r => r.Level));
         Assert.Equal([PanelSection.Now, PanelSection.Now, PanelSection.Inbox, PanelSection.Inbox], rows.Select(r => r.Section));
     }
+
+    private static string? SelectedAfter(WorkStack s, WorkItem selected, Action change)
+    {
+        var before = PanelRows.Build(s, "");
+        var at = before.ToList().FindIndex(r => r.Item?.Id == selected.Id);
+        change();
+        var now = PanelRows.Build(s, "");
+        var i = PanelRows.KeepSelection(before, at, now);
+        return i < 0 ? null : now[i].Item?.Title;
+    }
+
+    // One level each: #1 A, #2 B, #3 C.
+    private static (WorkStack Stack, WorkItem A, WorkItem B, WorkItem C) Three()
+    {
+        var s = new WorkStack();
+        WorkItem c = s.Capture("C"), b = s.Capture("B"), a = s.Capture("A");
+        foreach (var x in new[] { c, b, a }) s.NowSolo(x.Id);
+        return (s, a, b, c);
+    }
+
+    [Fact]
+    public void The_selection_follows_a_task_that_moves()
+    {
+        var (s, _, _, c) = Three();
+        Assert.Equal("C", SelectedAfter(s, c, () => s.NowSolo(c.Id)));
+    }
+
+    [Fact]
+    public void When_the_selected_task_is_done_the_next_one_below_is_selected()
+    {
+        var (s, _, b, _) = Three();
+        Assert.Equal("C", SelectedAfter(s, b, () => s.Done(b.Id)));
+    }
+
+    [Fact]
+    public void When_the_last_task_is_done_the_one_above_is_selected()
+    {
+        var (s, _, _, c) = Three();
+        Assert.Equal("B", SelectedAfter(s, c, () => s.Done(c.Id)));
+    }
+
+    [Fact]
+    public void When_the_only_task_is_done_nothing_is_selected()
+    {
+        var s = new WorkStack();
+        var a = s.Capture("A");
+        Assert.Null(SelectedAfter(s, a, () => s.Done(a.Id)));
+    }
+
+    [Fact]
+    public void Without_a_selection_the_first_task_is_selected()
+    {
+        var rows = PanelRows.Build(Three().Stack, "");
+        Assert.Equal("A", rows[PanelRows.KeepSelection([], -1, rows)].Item!.Title);
+    }
 }

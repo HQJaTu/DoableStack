@@ -18,14 +18,6 @@ namespace DoableStack.App;
 /// D done (Shift+D whole level) · W waiting · Del drop · Alt+↑/↓ move · Ctrl+Z undo · Ctrl+, settings · Ctrl+Q quit · Esc close.</summary>
 internal sealed class FlyoutWindow : Window
 {
-    private enum HeaderKind { None, Now, Next, Stack, Waiting, Inbox }
-
-    private sealed record Row(string Text, WorkItem? Item, int Level = -1, bool Header = false, HeaderKind Kind = HeaderKind.None)
-    {
-        /// <summary>The short name shown at the right of a task row ("T17"); commands accept it.</summary>
-        public string Tag => Item is null ? "" : $"T{Item.Number}";
-    }
-
     /// <summary>What dropping at the current mouse position would do, and where to draw the indicator (list coordinates).</summary>
     private sealed record DropPlan(Func<WorkItem, PlaceResult> Run, Rect Indicator, bool Line, int FullLevel = 0, bool AsksWho = false);
 
@@ -39,7 +31,7 @@ internal sealed class FlyoutWindow : Window
     private readonly ToggleButton _pin = new();
     private readonly System.Windows.Shapes.Rectangle _dropBox = new();
     private Point _dragStart;
-    private Row? _dragRow;
+    private PanelRow? _dragRow;
     private bool _modal, _restoring;
 
     /// <summary>Raised on Ctrl+Q: quitting must not need the tray icon (SPEC §9).</summary>
@@ -138,17 +130,17 @@ internal sealed class FlyoutWindow : Window
     private static DataTemplate RowTemplate()
     {
         var tag = new FrameworkElementFactory(typeof(TextBlock));
-        tag.SetBinding(TextBlock.TextProperty, new Binding(nameof(Row.Tag)));
+        tag.SetBinding(TextBlock.TextProperty, new Binding(nameof(PanelRow.Tag)));
         tag.SetValue(DockPanel.DockProperty, Dock.Right);
         tag.SetValue(TextBlock.FontSizeProperty, 11.0);
         tag.SetValue(UIElement.OpacityProperty, 0.6); // inherits the row's text colour, so it stays readable on the selected row too
         tag.SetValue(FrameworkElement.MarginProperty, new Thickness(12, 0, 0, 0));
         tag.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         var text = new FrameworkElementFactory(typeof(TextBlock)) { Name = "title" };
-        text.SetBinding(TextBlock.TextProperty, new Binding(nameof(Row.Text)));
+        text.SetBinding(TextBlock.TextProperty, new Binding(nameof(PanelRow.Text)));
         // A long title is cut with "…" instead of widening the list, so the number at the right is always in view.
         text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-        text.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(Row.Text)));
+        text.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(PanelRow.Text)));
         var dock = new FrameworkElementFactory(typeof(DockPanel));
         dock.AppendChild(tag); dock.AppendChild(text);
         return new DataTemplate { VisualTree = dock };
@@ -168,7 +160,7 @@ internal sealed class FlyoutWindow : Window
         selected.Setters.Add(new Setter(TextElement.ForegroundProperty, Brushes.White, "bd")); // the light look has dark text elsewhere
         template.Triggers.Add(selected);
         // Declared after `selected` so it wins: a header is never painted as selected, however it got selected.
-        var headerPlain = new DataTrigger { Binding = new Binding(nameof(Row.Header)), Value = true };
+        var headerPlain = new DataTrigger { Binding = new Binding(nameof(PanelRow.Header)), Value = true };
         headerPlain.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.Transparent, "bd"));
         // The text too: `selected` makes it white, which vanishes on the light window (seen on "#1 NOW" in an empty list).
         headerPlain.Setters.Add(new Setter(TextElement.ForegroundProperty, new DynamicResourceExtension("Ds.Header"), "bd"));
@@ -177,7 +169,7 @@ internal sealed class FlyoutWindow : Window
         var s = new Style(typeof(ListBoxItem));
         s.Setters.Add(new Setter(Control.TemplateProperty, template));
         s.Setters.Add(new Setter(FrameworkElement.FocusVisualStyleProperty, null));
-        var header = new DataTrigger { Binding = new Binding(nameof(Row.Header)), Value = true };
+        var header = new DataTrigger { Binding = new Binding(nameof(PanelRow.Header)), Value = true };
         header.Setters.Add(new Setter(UIElement.FocusableProperty, false));
         header.Setters.Add(new Setter(UIElement.IsHitTestVisibleProperty, false));
         header.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Ds.Header")));
@@ -217,50 +209,14 @@ internal sealed class FlyoutWindow : Window
 
     private void Refresh()
     {
-        var keep = (_list.SelectedItem as Row)?.Item?.Id;
-        var rows = new List<Row>();
-        AddStackRows(rows);
-        AddWaitingRows(rows);
-        AddInboxRows(rows);
-
+        var before = _list.ItemsSource as IReadOnlyList<PanelRow> ?? [];
+        var at = _list.SelectedIndex;
+        var rows = PanelRows.Build(_stack, "empty: click ＋ New task, or press Win+Alt+Q anywhere");
         _list.ItemsSource = rows;
-        var sel = rows.FirstOrDefault(r => r.Item?.Id == keep) ?? rows.FirstOrDefault(r => r.Item is not null);
-        _list.SelectedItem = sel;
+        _list.SelectedIndex = PanelRows.KeepSelection(before, at, rows);
+        if (_list.SelectedItem is { } selected) _list.ScrollIntoView(selected);
         _status.Text = "1 Now solo · 2 Now parallel · 3 Next · 4 Bottom · D done · W wait · Del drop · N or + add · E edit · click link or O to open · Alt+↑↓ move · drag to place · Ctrl+Z undo · Ctrl+, settings · Ctrl+Q quit · right-click for a menu · Esc close";
         _status.TextWrapping = TextWrapping.Wrap;
-    }
-
-    private static Row Section(string title, HeaderKind kind) => new(title, null, Header: true, Kind: kind);
-
-    private void AddStackRows(List<Row> rows)
-    {
-        rows.Add(Section($"#1 NOW   {_stack.Now.Count}/{WorkStack.MaxPerLevel}", HeaderKind.Now));
-        if (_stack.Levels.Count == 0)
-            rows.Add(Section(_stack.Inbox.Count > 0
-                ? "   (nothing yet: put an Inbox item here with 1 or 2)"
-                : "   (empty: click ＋ New task, or press Win+Alt+Q anywhere)", HeaderKind.Now));
-        for (int i = 0; i < _stack.Levels.Count; i++)
-        {
-            if (i == 1) rows.Add(Section("#2 NEXT", HeaderKind.Next));
-            if (i == 2) rows.Add(Section("STACK", HeaderKind.Stack));
-            var lv = _stack.Levels[i];
-            var prefix = i >= 2 ? $"#{i + 1}  " : "";
-            var bar = lv.Count > 1 ? "┃ " : "  ";
-            foreach (var t in lv) rows.Add(new Row($"{prefix}{bar}{t.Title}{LinkMark(t)}", t, i));
-        }
-    }
-
-    private void AddWaitingRows(List<Row> rows)
-    {
-        if (_stack.Waiting.Count == 0) return;
-        rows.Add(Section($"WAITING   {_stack.Waiting.Count}", HeaderKind.Waiting));
-        foreach (var w in _stack.Waiting) rows.Add(new Row($"  ⏸ {w.Title}{LinkMark(w)}  —  {w.WaitingOn}", w));
-    }
-
-    private void AddInboxRows(List<Row> rows)
-    {
-        rows.Add(Section($"📥 INBOX   {_stack.Inbox.Count}", HeaderKind.Inbox));
-        foreach (var x in _stack.Inbox) rows.Add(new Row($"  {(x.LowPriority ? "⬇ " : "")}{x.Title}{LinkMark(x)}", x)); // ⬇ = captured as "later" (Claude Code /ds-later)
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -269,7 +225,7 @@ internal sealed class FlyoutWindow : Window
         var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         var alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        var row = _list.SelectedItem as Row;
+        var row = _list.SelectedItem as PanelRow;
         var item = row?.Item;
 
         e.Handled = RunPanelKey(key, ctrl, alt, item) || (item is not null && RunOnItem(key, shift, row!, item));
@@ -293,7 +249,7 @@ internal sealed class FlyoutWindow : Window
     }
 
     // The one place that maps an item command to its Core call; keys and the right-click menu both come here.
-    private bool RunOnItem(Key key, bool shift, Row row, WorkItem item)
+    private bool RunOnItem(Key key, bool shift, PanelRow row, WorkItem item)
     {
         switch (key)
         {
@@ -320,7 +276,7 @@ internal sealed class FlyoutWindow : Window
     private void ShowContextMenu(MouseButtonEventArgs e)
     {
         if (RowUnder(e.OriginalSource as DependencyObject) is { Item: not null } hit) _list.SelectedItem = hit;
-        var row = _list.SelectedItem as Row;
+        var row = _list.SelectedItem as PanelRow;
         var item = RowUnder(e.OriginalSource as DependencyObject)?.Item is null ? null : row?.Item;
 
         var menu = new ContextMenu { PlacementTarget = _list, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
@@ -379,8 +335,8 @@ internal sealed class FlyoutWindow : Window
 
     // ---- drag and drop (SPEC §4.2, §5.4): onto a level = join, between levels = new level, headers = their action ----
 
-    private Row? RowUnder(DependencyObject? source) =>
-        (source is null ? null : ItemsControl.ContainerFromElement(_list, source) as ListBoxItem)?.DataContext as Row;
+    private PanelRow? RowUnder(DependencyObject? source) =>
+        (source is null ? null : ItemsControl.ContainerFromElement(_list, source) as ListBoxItem)?.DataContext as PanelRow;
 
     private void OnDragMaybeStart(object sender, MouseEventArgs e)
     {
@@ -436,7 +392,7 @@ internal sealed class FlyoutWindow : Window
     /// so this does not rely on hit testing). Null means "cannot drop here".</summary>
     private DropPlan? PlanDrop(Point p)
     {
-        if (_list.ItemsSource is not IReadOnlyList<Row> rows || rows.Count == 0) return null;
+        if (_list.ItemsSource is not IReadOnlyList<PanelRow> rows || rows.Count == 0) return null;
 
         for (int i = 0; i < rows.Count; i++)
             if (BoundsOf(i) is Rect r && p.Y >= r.Top && p.Y <= r.Bottom) return PlanOnRow(rows, i, r, p);
@@ -447,10 +403,10 @@ internal sealed class FlyoutWindow : Window
         return null;
     }
 
-    private DropPlan? PlanOnRow(IReadOnlyList<Row> rows, int i, Rect r, Point p)
+    private DropPlan? PlanOnRow(IReadOnlyList<PanelRow> rows, int i, Rect r, Point p)
     {
         var row = rows[i];
-        if (row.Header) return PlanOnHeader(row.Kind, r);
+        if (row.Header) return PlanOnHeader(row.Section, r);
         if (row.Item is null) return null;
         if (row.Level < 0)
             return row.Item.State == WorkState.Waiting ? new DropPlan(_ => PlaceResult.Ok, r, false, AsksWho: true) : null;
@@ -463,17 +419,17 @@ internal sealed class FlyoutWindow : Window
         return new Rect(c.TranslatePoint(new Point(0, 0), _list), new Size(c.ActualWidth, c.ActualHeight));
     }
 
-    private DropPlan? PlanOnHeader(HeaderKind kind, Rect r) => kind switch
+    private DropPlan? PlanOnHeader(PanelSection section, Rect r) => section switch
     {
-        HeaderKind.Now => new DropPlan(it => _stack.NowSolo(it.Id), r, false),
-        HeaderKind.Next => new DropPlan(it => _stack.NextUp(it.Id), r, false),
-        HeaderKind.Stack => new DropPlan(it => _stack.Bottom(it.Id), r, false),
-        HeaderKind.Waiting => new DropPlan(_ => PlaceResult.Ok, r, false, AsksWho: true),
+        PanelSection.Now => new DropPlan(it => _stack.NowSolo(it.Id), r, false),
+        PanelSection.Next => new DropPlan(it => _stack.NextUp(it.Id), r, false),
+        PanelSection.Stack => new DropPlan(it => _stack.Bottom(it.Id), r, false),
+        PanelSection.Waiting => new DropPlan(_ => PlaceResult.Ok, r, false, AsksWho: true),
         _ => null,
     };
 
     // A stack row: top/bottom quarter of a level's first/last row = between levels; otherwise join that level.
-    private DropPlan PlanOnStackRow(IReadOnlyList<Row> rows, int i, Rect r, Point p)
+    private DropPlan PlanOnStackRow(IReadOnlyList<PanelRow> rows, int i, Rect r, Point p)
     {
         double width = _list.ActualWidth;
         int lv = rows[i].Level;
@@ -494,13 +450,11 @@ internal sealed class FlyoutWindow : Window
 
     private void Step(int dir)
     {
-        var rows = (IReadOnlyList<Row>)_list.ItemsSource;
+        var rows = (IReadOnlyList<PanelRow>)_list.ItemsSource;
         int i = _list.SelectedIndex;
         for (int n = i + dir; n >= 0 && n < rows.Count; n += dir)
             if (rows[n].Item is not null) { _list.SelectedIndex = n; _list.ScrollIntoView(rows[n]); return; }
     }
-
-    private static string LinkMark(WorkItem x) => x.SourceLink is null ? "" : "  🔗";
 
     // Clicking the URL text or the 🔗 mark opens the link; clicking elsewhere on the row only selects it.
     // The row is one TextBlock, so the click is mapped to a character index and compared with where the link sits.
@@ -560,7 +514,7 @@ internal sealed class FlyoutWindow : Window
             if (e.Key == Key.Enter) { result = box.Text; win.Close(); }
             else if (e.Key == Key.Escape) win.Close();
         };
-        win.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        win.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; }; // not selected: one stray key would replace a task's title
         win.ShowDialog();
         _modal = false;
         Activate(); _list.Focus();
