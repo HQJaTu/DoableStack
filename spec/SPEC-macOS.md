@@ -1,6 +1,6 @@
 # DoableStack for macOS: port specification
 
-**Status: draft, 2026-12-28.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself (`src/DoableStack.Mac`) has its first version: menu bar icon, panel, New task and the shared folder, for test folders only. It passes its first 17 tests on Apple silicon (§8.2). The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. Next is the shared code (P0).
+**Status: draft, 2026-12-29.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself (`src/DoableStack.Mac`) has its first version: menu bar icon, panel, New task and the shared folder, for test folders only. It passes its tests on Apple silicon, and the main ones on Intel (§8.2). The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. The shared code (P0) is done too. Next is daily use (P2).
 
 `SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
 
@@ -386,7 +386,9 @@ On the M1 (macOS 27.3.1), a development build signed by `build/Build-Mac.ps1`: a
 
 The four-bar icon and the pin came next and pass 11 more tests on the same Mac. macOS ignored `ContentTintColor` on the button in the title bar, so the pin's colour is part of its image.
 
-Not tested: this app on Intel or on macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
+**Merged for Arm64 and Intel** (2026-12-29, `Build-Mac.ps1 -Universal`): the app built on the M1 also runs on the Intel Mac (macOS 26.7.5). On both: the folder and its tasks, New task with the keys going back, drop, quit, and the icon in Finder. It is 14 MB, against 7.7 MB for Arm64 alone. The Intel Mac can build its own version too, with Xcode 26.5.
+
+Not tested: macOS 15, the panel's other keys and menus on Intel, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
 ## 9. Risks
 
@@ -415,7 +417,7 @@ Not tested: this app on Intel or on macOS 15, *Don't Allow* in the question abou
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
 13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
-14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-28: the workflow is `testflight.yml`, and its first run succeeded. Until there is a real app it uploads the prototype under the real identifiers, from the chosen branch, not a tag.)*
+14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-28: the workflow is `testflight.yml`, and its first run succeeded. Its first build was the prototype under the real identifiers, from a branch.)* *(2026-12-29: it uploads the app itself, from a tag, still without `ds` and for test folders only. An update from the prototype keeps the chosen folder and the device name, because both store them under the same keys.)*
 15. **Identifiers** *(Resolved 2026-12-27)*: the app is `com.hqcodeshop.doablestack`, which replaces the earlier suggestion `com.doablestack.app`; `ds` is `com.hqcodeshop.doablestack.ds`. The SKU in App Store Connect is `doablestack-macos`: an internal reference that customers do not see and that cannot change.
 16. **Shortcuts that the user can change** *(Deferred 2026-12-28)*: wanted, after the first version of the app (§5.3). The Windows app has the same gap (SPEC §5.1), so the rules for a valid combination are to be shared where they can.
 17. **Test folders only until P2 is done** *(Resolved 2026-12-28)*: the app opens only a folder with "poc" or "test" in its name, so an unfinished version cannot reach the stack in daily use. The check goes before the two weeks of shared use in P2.

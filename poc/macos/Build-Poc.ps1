@@ -12,7 +12,7 @@ with a zip of it in artifacts/ for the other Mac. It needs a Mac with Apple sili
 sandbox and no app group, so the result is not for use.
 -Store builds the universal app under the real identifiers (spec/SPEC-macOS.md, §10.15), signs it for the App Store and packs
 it as artifacts/DoableStack-<version>-<build number>.pkg, for TestFlight. Such an app does not start on a Mac before Apple has
-signed it again. testflight.yml runs it; it needs the two distribution certificates and a provisioning profile for each identifier.
+signed it again. TestFlight gets the app itself now (build/Build-Mac.ps1); this stays as the model for adding ds to it. It needs the two distribution certificates and a provisioning profile for each identifier.
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
@@ -60,28 +60,7 @@ function Invoke-Tool([string] $What, [scriptblock] $Command)
 	if( $LASTEXITCODE ) { throw "$What failed (exit code $LASTEXITCODE)." }
 }
 
-# The processors a program or library is built for; nothing if the file is neither.
-function Get-Archs([string] $File)
-{
-	if( (file -b $File) -notmatch 'Mach-O' ) { return }
-	(Invoke-Tool "Reading $File" { lipo -archs $File }).Trim() -split '\s+'
-}
-
-# Adds the Intel code of every program and library under $Intel to the same file under $Arm.
-function Merge-Intel([string] $Arm, [string] $Intel)
-{
-	$names = { param($folder) Get-ChildItem $folder -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($folder, $_.FullName) } | Sort-Object }
-	$different = Compare-Object @(& $names $Arm) @(& $names $Intel)
-	if( $different ) { throw "The Arm64 and Intel builds do not have the same files:`n$($different | Out-String)" }
-	foreach( $name in & $names $Arm )
-	{
-		$archs = @(Get-Archs "$Arm/$name")
-		if( -not $archs -or $archs -contains 'x86_64' ) { continue } # not code, or built for both already
-		Invoke-Tool "Merging $name" { lipo -create "$Arm/$name" "$Intel/$name" -output "$Arm/$name.both" }
-		Move-Item "$Arm/$name.both" "$Arm/$name" -Force
-		Invoke-Tool "Making $name executable" { chmod 755 "$Arm/$name" }
-	}
-}
+. "$PSScriptRoot/../../build/Merge-MacApp.ps1" # Get-Archs, Merge-Intel
 
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 # A dotnet command sees only the SDKs in its own folder, so Homebrew's .NET 11, when it comes first on the PATH, does not
