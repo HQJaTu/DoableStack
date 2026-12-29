@@ -38,9 +38,9 @@ public static class PanelRows
     public static int KeepSelection(IReadOnlyList<PanelRow> before, int at, IReadOnlyList<PanelRow> now)
     {
         if (at >= 0 && at < before.Count)
-            foreach (var row in before.Skip(at).Concat(before.Take(at).Reverse()))
+            foreach (var item in before.Skip(at).Concat(before.Take(at).Reverse()).Select(r => r.Item).OfType<WorkItem>())
             {
-                var same = row.Item is null ? -1 : IndexOf(now, r => r.Item?.Id == row.Item.Id);
+                var same = IndexOf(now, r => r.Item?.Id == item.Id);
                 if (same >= 0) return same;
             }
         return IndexOf(now, r => !r.Header);
