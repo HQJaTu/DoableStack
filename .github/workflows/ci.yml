@@ -141,7 +141,7 @@ jobs:
 
   macos:
     name: Build macOS app
-    # The macOS prototype (spec/SPEC-macOS.md), one app for Arm64 and Intel. Unsigned: no secrets here, so it also works
+    # The macOS app (spec/SPEC-macOS.md), one for Arm64 and Intel, as testflight.yml uploads it. Unsigned: no secrets here, so it also works
     # for pull requests from a fork. It shows that the app builds; without a signature it is not for use, so it is not kept.
     needs: test
     # Arm64 with macOS 27. Runner, Xcode and workload belong together: change all three, or none.
@@ -163,9 +163,4 @@ jobs:
 
       - name: Build the app
         shell: pwsh
-        run: ./build/Build-Mac.ps1 -Unsigned
-
-      # Still what TestFlight gets, until the app has ds (testflight.yml).
-      - name: Build the prototype
-        shell: pwsh
-        run: ./poc/macos/Build-Poc.ps1 -Universal -Unsigned
+        run: ./build/Build-Mac.ps1 -Universal -Unsigned

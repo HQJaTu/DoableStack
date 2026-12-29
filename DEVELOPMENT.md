@@ -108,7 +108,7 @@ The result is `artifacts\DoableStack-0.2.0.msix`, not signed. Partner Center sig
 
 ## Developing on macOS
 
-[spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan of the macOS port. The app is `src/DoableStack.Mac`: after the setup below, `./build/Build-Mac.ps1 -Run` builds and starts it. It opens only a test folder for now. `poc/macos/` is the prototype before it, which TestFlight still gets. The Windows app does not build on a Mac.
+[spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan of the macOS port. The app is `src/DoableStack.Mac`: after the setup below, `./build/Build-Mac.ps1 -Run` builds and starts it. It opens only a test folder for now. `poc/macos/` is the prototype before it, kept as the model for `ds` in the app. The Windows app does not build on a Mac.
 
 ### 1. Set up the Mac, once
 
@@ -190,18 +190,18 @@ The app's window lists what it finds, `OK` or `FAIL`; **Copy report** copies it.
 
 For 8 to 11, first: `$ds = "$HOME/Library/Caches/DoableStackPoc/NativeAot/DoableStackPoc.app/Contents/Helpers/ds.app/Contents/MacOS/ds"`. The script builds the app there, on the Mac's own disk, because `codesign` refuses a bundle on a network share.
 
-When these pass, the app can go to TestFlight.
-
 ### 4. Uploading to TestFlight
 
-The workflow *TestFlight* (Actions → TestFlight → *Run workflow*) builds the app, signs it and uploads it. GitHub offers it once it is on `main`. It gets its secrets from the environment `app-store` (Settings → Environments), where every run waits for your approval:
+The workflow *TestFlight* (Actions → TestFlight → *Run workflow*) builds the app from a tag, such as `v0.2.5`, signs it and uploads it with the tag's version. The tag must have `build/Build-Mac.ps1` with `-Store`; older ones fail. Before you tag a change to that script, try `./build/Build-Mac.ps1 -Universal -Run` on a Mac with Apple silicon: the same merged app, signed for development. The app from TestFlight takes the same shortcuts as the development build, so quit one before you start the other.
+
+The workflow gets its secrets from the environment `app-store` (Settings → Environments), where every run waits for your approval:
 
 | Secret | What it is |
 |---|---|
 | `MACOS_CERTIFICATES_P12` | The *Apple Distribution* and *Mac Installer Distribution* certificates with their private keys, in one `.p12` file, as base64 |
 | `MACOS_CERTIFICATES_PASSWORD` | The password of that file |
 | `MACOS_APP_PROFILE` | The *Mac App Store Connect* provisioning profile for `com.hqcodeshop.doablestack`, as base64 |
-| `MACOS_DS_PROFILE` | The same for `com.hqcodeshop.doablestack.ds` |
+| `MACOS_DS_PROFILE` | The same for `com.hqcodeshop.doablestack.ds`. Not used until the app has `ds` |
 | `ASC_KEY` | The App Store Connect API key, the text of the `.p8` file |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID` | The key's id, and the issuer id shown above the list of keys |
 

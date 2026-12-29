@@ -12,7 +12,7 @@ with a zip of it in artifacts/ for the other Mac. It needs a Mac with Apple sili
 sandbox and no app group, so the result is not for use.
 -Store builds the universal app under the real identifiers (spec/SPEC-macOS.md, §10.15), signs it for the App Store and packs
 it as artifacts/DoableStack-<version>-<build number>.pkg, for TestFlight. Such an app does not start on a Mac before Apple has
-signed it again. testflight.yml runs it; it needs the two distribution certificates and a provisioning profile for each identifier.
+signed it again. TestFlight gets the app itself now (build/Build-Mac.ps1); this stays as the model for adding ds to it. It needs the two distribution certificates and a provisioning profile for each identifier.
 
 .EXAMPLE
 ./poc/macos/Build-Poc.ps1 -Run
