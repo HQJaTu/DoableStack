@@ -28,7 +28,7 @@ The four destinations mirror the panel's keys:
    Take the word from the title line itself (the text after `- [T17]`): never from the `source:`, `link:` or `notes:`
    lines under it. The `--expect` word makes `ds` refuse if the number now belongs to a different task. `--by-user` is
    correct here and **required for Now**: moving a task into Now is the user's decision, and the user typed this command.
-4. Confirm in one short line using the command's output. Mention that `Ctrl+Z` in the panel undoes it.
+4. Confirm in one short line using the command's output. Mention that `Ctrl+Z` (`⌘Z` on a Mac) in the panel undoes it.
 
 If #1 already has three tasks, `parallel` is refused and nothing changes: say so and ask whether to put it alone in Now
 (`now`, the three move down together). Do not do that on your own. If the output says there is no such task or that the

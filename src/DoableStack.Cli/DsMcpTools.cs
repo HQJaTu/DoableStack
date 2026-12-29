@@ -43,7 +43,7 @@ internal sealed class DsMcpTools(AgentTools tools)
     public async Task<CallToolResult> ListStack() => Result(await tools.View(QueueScope.Stack));
 
     [McpServerTool(Name = "mark_done", Title = "Mark done", Destructive = true, OpenWorld = false)]
-    [Description(UserOnly + "Marks a task done. The user can undo it in the panel with Ctrl+Z.")]
+    [Description(UserOnly + "Marks a task done. The user can undo it in the panel.")]
     public async Task<CallToolResult> MarkDone(
         [Description(TaskHelp)] string task, [Description(ExpectHelp)] string? expect = null,
         [Description(ByUserHelp)] bool instructed_by_user = false) =>
@@ -84,7 +84,7 @@ internal sealed class DsMcpTools(AgentTools tools)
         Result(await tools.Change(AgentRequest.OpMove, task, direction, expect, instructed_by_user));
 
     [McpServerTool(Name = "drop", Title = "Drop a task", Destructive = true, OpenWorld = false)]
-    [Description(UserOnly + "Drops a task: discards it without doing it. The user can undo it in the panel with Ctrl+Z.")]
+    [Description(UserOnly + "Drops a task: discards it without doing it. The user can undo it in the panel.")]
     public async Task<CallToolResult> Drop(
         [Description(TaskHelp)] string task, [Description(ExpectHelp)] string? expect = null,
         [Description(ByUserHelp)] bool instructed_by_user = false) =>

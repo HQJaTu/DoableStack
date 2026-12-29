@@ -22,7 +22,7 @@ Given by the user: $ARGUMENTS
    **required for any move that changes what is in Now** (a task leaving or entering #1): that is the user's decision, and
    the user typed this command.
 4. Confirm in one short line using the command's output (it says which level the task is in now, or that it was already at
-   the top or bottom). Mention that `Ctrl+Z` in the panel undoes it.
+   the top or bottom). Mention that `Ctrl+Z` (`⌘Z` on a Mac) in the panel undoes it.
 
 Only a task in the stack can be moved; for an Inbox or Waiting task the output says so, and `/ds-place` is the command to
 use. If the output says there is no such task or that the title does not match, say so and read the queue again instead of

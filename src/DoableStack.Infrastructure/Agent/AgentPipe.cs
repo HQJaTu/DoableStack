@@ -9,6 +9,10 @@ namespace DoableStack.Infrastructure.Agent;
 public static class AgentPipe
 {
     public static string DefaultName => $"DoableStack.Agent.{Environment.UserName}";
+
+    /// <summary>What it means when nobody answers. The Mac app listens only while a stack is open (SPEC-macOS §5.5).</summary>
+    public static string NoAnswer => OperatingSystem.IsMacOS() ? "DoableStack is not running or has no stack open" : "DoableStack is not running";
+
     private const int MaxLine = 128 * 1024;
 
     /// <summary>Sends a request to the running app. Null when the app is not listening (the caller then spools).</summary>

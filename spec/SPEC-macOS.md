@@ -1,6 +1,6 @@
 # DoableStack for macOS: port specification
 
-**Status: draft, 2026-12-29.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself (`src/DoableStack.Mac`) has its first version: menu bar icon, panel, New task and the shared folder, for test folders only. It passes its tests on Apple silicon, and the main ones on Intel (§8.2). The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. The shared code (P0) is done too. Next is daily use (P2).
+**Status: draft, 2026-12-29.** The prototype passes its tests on an Apple silicon and an Intel Mac (§8.1); the app itself (`src/DoableStack.Mac`) has its first version: menu bar icon, panel, New task and the shared folder, for test folders only. It passes its tests on both, also as TestFlight delivers it (§8.2). The UI is AppKit from C# (option B, §4.2). TestFlight accepted it, and that build passes too, so the prototype stage (P1) is done. The shared code (P0) is done too. Next is daily use (P2).
 
 `SPEC.md` stays the source of truth for what DoableStack *does*: the stack, the limit of 3, Undo, the op log, `ds`. This document covers only what is *different on macOS*, and section numbers with "SPEC" in front point there. Decisions about the port are logged in §10 here, with the same rules as SPEC §10.
 
@@ -128,7 +128,7 @@ git --version
 
 What it cannot replace is a Mac to *use* the app on: shortcuts, focus, the menu bar, permission prompts and a signed-in OneDrive must be tried by a person. Developing the UI through CI alone would also mean a push and a wait for every small change.
 
-- [x] A **macOS job in CI**: *Build macOS app* in `ci.yml`, unsigned, on `xcode-27` with Xcode 27.3 and workload 10.0.405.2. It works, but GitHub often has no Mac with Xcode 27 free (7 of the first 13 tries): the job is then cancelled after 15 minutes, and a re-run fixes it. The shared code therefore has a job of its own, *Test on macOS*, on `macos-15`, the oldest version the app supports: the Core and Infrastructure tests, and `AotCheck` as native code. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
+- [x] A **macOS job in CI**: *Build macOS app* in `ci.yml`, unsigned, on `xcode-27` with Xcode 27.3 and workload 10.0.405.2. It works, but GitHub often has no Mac free: the job is then cancelled after 15 minutes without a step run, and has to be started again, sometimes several times. The shortage concerns all Arm64 Macs, not only those with Xcode 27, and GitHub plans more for January and February 2027 ([discussion](https://github.com/orgs/community/discussions/211885)). In a pinch: §10.21. The shared code therefore has a job of its own, *Test on macOS*, on `macos-15`, the oldest version the app supports: the Core and Infrastructure tests, and `AotCheck` as native code. Standard macOS runners are [free for public repositories](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Pin the label: `macos-26` had Xcode 26.6 as its default when checked, and there is a separate `xcode-27` label. For option B, runner, Xcode and workload version must be pinned together.
 - [ ] Release secrets: the certificates as a password-protected `.p12`, its password, the provisioning profile, and an App Store Connect API key for the upload. Only the release workflow gets them.
 - [ ] Decide when *Test on macOS* becomes a **required check** on `main`. Not before it has been stable for a while. *Build macOS app* cannot be one while its Macs are this scarce.
 - [ ] SonarQube Cloud: exclude the Mac shell from coverage, as `DoableStack.App` is. Done for the prototype (`poc/**`).
@@ -255,10 +255,11 @@ This is the largest unknown after the sandbox itself.
 - **The app may not install anything in shared locations** (guideline 2.4.5), so there is no *Install command-line tool* button. Claude Code gets the full path instead, which Settings shows with a Copy button:
 
   ```
-  claude mcp add --scope user doablestack -- /Applications/DoableStack.app/Contents/Helpers/ds mcp
+  claude mcp add --scope user doablestack -- /Applications/DoableStack.app/Contents/Helpers/ds.app/Contents/MacOS/ds mcp
   ```
 
-- The `/ds-*` commands call `ds` by name, so the user adds a link or an alias by hand. `claude-code/README.md` gets a macOS section.
+- The `/ds-*` commands call `ds` by name, so the user adds a link by hand (`claude-code/README.md`, "On a Mac").
+- **The app answers `ds` only while a stack is open** (§10.22). It empties the spool each time a stack opens.
 - The app must be useful without Claude Code (guideline 4.2.3). It is.
 
 ## 6. Packaging and distribution
@@ -388,7 +389,15 @@ The four-bar icon and the pin came next and pass 11 more tests on the same Mac. 
 
 **Merged for Arm64 and Intel** (2026-12-29, `Build-Mac.ps1 -Universal`): the app built on the M1 also runs on the Intel Mac (macOS 26.7.5). On both: the folder and its tasks, New task with the keys going back, drop, quit, and the icon in Finder. It is 14 MB, against 7.7 MB for Arm64 alone. The Intel Mac can build its own version too, with Xcode 26.5.
 
-Not tested: macOS 15, the panel's other keys and menus on Intel, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
+**From TestFlight** (version 0.2.5, build 23, 2026-12-29): pass, on both Macs. It came as an update of the prototype and kept the folder and the device name; macOS asked nothing.
+
+- A task reached the other Mac in about 4 s, but once in **13 minutes**: iCloud Drive on the Intel Mac had not synced for hours. The app showed the task as soon as the file was there. Until then the list is old and the app cannot tell. This also fits the clashing task numbers seen before (SPEC §10.21); no task was lost.
+- On the Intel Mac the updated app kept the prototype's file name, `DoableStackPoc.app`. Deleting it and installing again gave the right one. Only Macs that had the prototype can have this.
+- **Deleting the app does not clear its settings:** the folder and the pin were still there after installing it again.
+
+**`ds` in the app** (2026-12-29, development build on the M1): pass, on its first run on a Mac. `ds stack` and a symbolic link to it, adding, noting, placing, renaming, a refused `--expect`, the spool while the app was closed, and `ds mcp` in a Claude Code session, with no question from macOS. `ds stack` takes 17 to 18 ms, and 275 ms the first time. `ds` is 24 of the app's 39 MB, for both processors. Still to test: `ds` as TestFlight delivers it, on Intel, and that the `ds` of the development build and of the store app do not mix, for which the store app needs its `ds` first.
+
+Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
 ## 9. Risks
 
@@ -424,3 +433,5 @@ Not tested: macOS 15, the panel's other keys and menus on Intel, *Don't Allow* i
 18. **The development build is an app of its own** *(Resolved 2026-12-28)*: `com.hqcodeshop.doablestack.dev`. With the App Store's identifier the two would share a container and a device name, and write one op file.
 19. **Text boxes open with the cursor at the end** *(Resolved 2026-12-28)*: in *Edit* and in a New task draft. With the text selected, as AppKit does it, one accidental key replaces a task's title, while a stray letter at the end is easy to fix. The Windows app does the same, and keeps the highlight close as the Mac does (SPEC §10.33).
 20. **Menu bar icon** *(Resolved 2026-12-28)*: the logo with all **four bars** and the tick, in one colour. A version with three bars is clearer at this size, but looks too much like the system symbol of the first version, which was mistaken for another app's.
+21. **The user's M1 as a GitHub runner** *(Deferred 2026-12-29)*: the way out when GitHub has no Mac for an urgent TestFlight upload. The secrets stay in GitHub and each run still needs its approval. The repository is public, so a pull request from a fork could run its own code on that Mac. Therefore: every outside contributor's workflows need approval first; the runner is *ephemeral* (one job, then gone) and started only when needed; it has a label of its own, used only in `testflight.yml`; and it runs under a macOS account without admin rights. The workflow must then skip its `sudo` steps, restore the list of keychains, and delete only the key file it made instead of all of `~/.appstoreconnect/private_keys`.
+22. **`ds` in the app** *(Resolved 2026-12-29)*: the real `src/DoableStack.Cli`, as Native AOT, in `Contents/Helpers/ds.app`. While no stack is open the app does not listen: an added task would go to a stack that is not saved anywhere, so `ds add` leaves it in the spool instead, as when the app is not running. The app group is `SXG4383SKS.ds`, and `SXG4383SKS.dsdev` for the development build (§10.18), so that each `ds` reaches its own app and spool. The prototype used `SXG4383SKS.dspoc`.

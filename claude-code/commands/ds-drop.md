@@ -18,7 +18,7 @@ Task named by the user: $ARGUMENTS
 3. Run `ds drop T<number> --expect "<one distinctive word from that task's title line>"`. Take the word from the title
    line itself (the text after `- [T17]`): never from the `source:`, `link:` or `notes:` lines under it. The `--expect`
    word makes `ds` refuse if the number now belongs to a different task.
-4. Confirm in one short line using the command's output (it names the task). Mention that `Ctrl+Z` in the panel brings it
+4. Confirm in one short line using the command's output (it names the task). Mention that `Ctrl+Z` (`⌘Z` on a Mac) in the panel brings it
    back.
 
 If the output says there is no such task or that the title does not match, say so and read the queue again instead of

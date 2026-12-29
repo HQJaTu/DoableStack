@@ -10,6 +10,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
 {
     private readonly WorkStack _stack = new();
     private StackFolder _folder = null!;
+    private AgentDoor _door = null!;
     private StackPanel _panel = null!;
     private NewTaskWindow _newTask = null!;
     private NSStatusItem _icon = null!;
@@ -22,6 +23,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
     public override void DidFinishLaunching(NSNotification notification)
     {
         _folder = new StackFolder(_stack);
+        _door = new AgentDoor(_stack, _folder);
         _panel = new StackPanel(_stack, _folder);
         _newTask = new NewTaskWindow(_stack);
         _panel.AddRequested += AddTask;
@@ -29,6 +31,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
         _newTask.Finished += OnNewTaskFinished;
         _newTask.CommandEntered += OnCommand;
         _folder.Problem += Tell;
+        _door.Problem += Tell;
 
         MenuBarIcon();
         MainMenu();
@@ -38,12 +41,17 @@ internal sealed class AppDelegate : NSApplicationDelegate
         _stack.Changed += ShowState;
         _folder.Changed += ShowState;
         _folder.Changed += KeepPanelInView;
+        _folder.Changed += _door.Follow;
         _folder.Reopen();
         // The first start: there is nothing else to see, and the menu bar can hide the icon.
         if (_folder.State == FolderState.NotChosen) _panel.Open();
     }
 
-    public override void WillTerminate(NSNotification notification) => _folder.Close();
+    public override void WillTerminate(NSNotification notification)
+    {
+        _door.Dispose();
+        _folder.Close();
+    }
 
     // Opened again from Finder or Launchpad: the way in when the menu bar hides the icon.
     public override bool ApplicationShouldHandleReopen(NSApplication sender, bool hasVisibleWindows)

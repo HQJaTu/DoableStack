@@ -30,15 +30,15 @@ public sealed class AgentTools(Func<AgentRequest, Task<AgentReply?>> send, Spool
         try { spool.Write(request); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return ToolAnswer.Refused($"DoableStack is not running and the task could not be saved: {ex.Message}");
+            return ToolAnswer.Refused($"{AgentPipe.NoAnswer}, and the task could not be saved: {ex.Message}");
         }
-        return ToolAnswer.Done($"DoableStack is not running. Queued; it will be added at its next start: {request.Title}");
+        return ToolAnswer.Done($"{AgentPipe.NoAnswer}. Queued; it is added when DoableStack next opens your stack: {request.Title}");
     }
 
     public async Task<ToolAnswer> View(QueueScope scope)
     {
         var reply = await send(AgentRequest.ForView(scope));
-        if (reply is null) return ToolAnswer.Refused("DoableStack is not running, so the stack cannot be read. Ask the user to start it.");
+        if (reply is null) return ToolAnswer.Refused($"{AgentPipe.NoAnswer}, so the stack cannot be read. Ask the user to start it.");
         return reply.Ok ? ToolAnswer.Done(reply.Text ?? "") : ToolAnswer.Refused($"DoableStack refused it: {reply.Error}");
     }
 
@@ -53,7 +53,7 @@ public sealed class AgentTools(Func<AgentRequest, Task<AgentReply?>> send, Spool
         if (request is null) return ToolAnswer.Refused(error!);
 
         var reply = await send(request);
-        if (reply is null) return ToolAnswer.Refused("DoableStack is not running, so nothing was changed. Ask the user to start it.");
+        if (reply is null) return ToolAnswer.Refused($"{AgentPipe.NoAnswer}, so nothing was changed. Ask the user to start it.");
         return reply.Ok ? ToolAnswer.Done(reply.Text ?? "Done.") : ToolAnswer.Refused($"DoableStack refused it: {reply.Error}");
     }
 }
