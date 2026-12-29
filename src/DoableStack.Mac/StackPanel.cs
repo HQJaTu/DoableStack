@@ -10,7 +10,7 @@ namespace DoableStack.Mac;
 internal sealed class StackPanel : NSPanel
 {
     private const string PinnedKey = "pinned";
-    private const string Help = "1 Now solo · 2 Now parallel · 3 Next · ⇧3 join Next · 4 Bottom · D done · ⇧D whole level · W wait · ⌫ drop · N or + add · E edit · O open link · ⌥↑↓ move · ⌘Z undo · ⌘Q quit · right-click for a menu · Esc close";
+    private const string Help = "1 Now solo · 2 Now parallel · 3 Next · ⇧3 join Next · 4 Bottom · D done · ⇧D whole level · W wait · ⌫ drop · N or + add · E edit · O open link · ⌥↑↓ move · ⌘Z undo · ⌘, settings · ⌘Q quit · right-click for a menu · Esc close";
 
     private readonly WorkStack _stack;
     private readonly StackFolder _folder;
