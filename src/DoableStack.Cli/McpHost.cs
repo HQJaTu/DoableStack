@@ -17,14 +17,12 @@ internal static class McpHost
         "other change only when the user asked for it. Name tasks by the number from a fresh list_stack and pass " +
         "a word of the title as 'expect'.";
 
-    public static async Task<int> RunAsync()
+    public static async Task<int> RunAsync(AgentPlace place)
     {
         var builder = Host.CreateApplicationBuilder([]);
         // Standard output is the protocol channel: nothing else may be written to it.
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(new AgentTools(
-            r => AgentPipe.TrySendAsync(r),
-            new Spool(Spool.DefaultFolder(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)))));
+        builder.Services.AddSingleton(new AgentTools(place.TrySend, place.Spool));
         builder.Services
             .AddMcpServer(o =>
             {

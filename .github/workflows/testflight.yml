@@ -63,10 +63,11 @@ jobs:
           CERTIFICATES: ${{ secrets.MACOS_CERTIFICATES_P12 }}
           PASSWORD: ${{ secrets.MACOS_CERTIFICATES_PASSWORD }}
           APP_PROFILE: ${{ secrets.MACOS_APP_PROFILE }}
+          DS_PROFILE: ${{ secrets.MACOS_DS_PROFILE }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          foreach( $name in 'CERTIFICATES', 'PASSWORD', 'APP_PROFILE' )
+          foreach( $name in 'CERTIFICATES', 'PASSWORD', 'APP_PROFILE', 'DS_PROFILE' )
           {
             if( -not [Environment]::GetEnvironmentVariable( $name ) ) { throw "The secret for $name is not set in the environment app-store." }
           }
@@ -74,6 +75,7 @@ jobs:
           New-Item $dir -ItemType Directory | Out-Null
           [IO.File]::WriteAllBytes( "$dir/certificates.p12", [Convert]::FromBase64String( $env:CERTIFICATES ) )
           [IO.File]::WriteAllBytes( "$dir/app.provisionprofile", [Convert]::FromBase64String( $env:APP_PROFILE ) )
+          [IO.File]::WriteAllBytes( "$dir/ds.provisionprofile", [Convert]::FromBase64String( $env:DS_PROFILE ) )
           $keychain = "$dir/signing.keychain-db"
           $keychainPassword = [Guid]::NewGuid().ToString()
           security create-keychain -p $keychainPassword $keychain
@@ -98,7 +100,8 @@ jobs:
           # A re-run of the same run gets a new number too: App Store Connect takes each only once.
           BUILD_NUMBER: ${{ github.run_number }}${{ github.run_attempt }}
         run: |
-          ./build/Build-Mac.ps1 -Store -Version $env:VERSION -BuildNumber $env:BUILD_NUMBER -AppProfile "$env:RUNNER_TEMP/signing/app.provisionprofile"
+          $dir = "$env:RUNNER_TEMP/signing"
+          ./build/Build-Mac.ps1 -Store -Version $env:VERSION -BuildNumber $env:BUILD_NUMBER -AppProfile "$dir/app.provisionprofile" -DsProfile "$dir/ds.provisionprofile"
           "pkg=$PWD/artifacts/DoableStack-$env:VERSION-$env:BUILD_NUMBER.pkg" >> $env:GITHUB_OUTPUT
 
       - name: Check and upload

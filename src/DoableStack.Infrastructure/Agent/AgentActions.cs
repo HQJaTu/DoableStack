@@ -7,6 +7,8 @@ namespace DoableStack.Infrastructure.Agent;
 /// synced and undoable (Ctrl+Z) like any user action (SPEC §7.4).</summary>
 public static class AgentActions
 {
+    private static string UndoKey => OperatingSystem.IsMacOS() ? "⌘Z" : "Ctrl+Z";
+
     public const string Via = "claude_code";
 
     public static AgentReply Handle(WorkStack stack, AgentRequest r)
@@ -48,7 +50,7 @@ public static class AgentActions
         };
         return result switch
         {
-            PlaceResult.Ok => new AgentReply(true, Text: $"Moved {what} to {where}. Ctrl+Z in the panel undoes it."),
+            PlaceResult.Ok => new AgentReply(true, Text: $"Moved {what} to {where}. {UndoKey} in the panel undoes it."),
             PlaceResult.LevelFull => new AgentReply(false, "#1 already has 3 tasks, so nothing was changed. Use \"now\" to put it alone in Now (the three move down together), or ask the user."),
             _ => new AgentReply(false, $"{what} could not be moved."),
         };
@@ -70,7 +72,7 @@ public static class AgentActions
                 var old = item.Title;
                 if (!stack.Edit(item.Id, r.Text!)) return new AgentReply(false, $"{what} could not be renamed.");
                 if (old == item.Title) return new AgentReply(true, Text: $"{what} already has that title.");
-                return new AgentReply(true, Text: $"Renamed T{item.Number}: \"{old}\" -> \"{item.Title}\". Ctrl+Z in the panel undoes it.");
+                return new AgentReply(true, Text: $"Renamed T{item.Number}: \"{old}\" -> \"{item.Title}\". {UndoKey} in the panel undoes it.");
         }
 
         bool ok; string done;
@@ -81,7 +83,7 @@ public static class AgentActions
             case AgentRequest.OpWait: ok = stack.Wait(item.Id, r.Text!); done = $"Now waiting on {r.Text}: {what}"; break;
             default: ok = stack.AppendNote(item.Id, r.Text!); done = $"Note added to {what}"; break;
         }
-        return ok ? new AgentReply(true, Text: done + ". Ctrl+Z in the panel undoes it.")
+        return ok ? new AgentReply(true, Text: $"{done}. {UndoKey} in the panel undoes it.")
                   : new AgentReply(false, $"{what} could not be changed (for example the notes are full).");
     }
 
@@ -102,6 +104,6 @@ public static class AgentActions
         if (result != PlaceResult.Ok) return new AgentReply(false, $"{what} could not be moved.");
         if (Shape() == before) return new AgentReply(true, Text: $"{what} is already at the {(dir < 0 ? "top" : "bottom")} of the stack. Nothing changed.");
         var now = stack.Levels.ToList().FindIndex(l => l.Contains(item)) + 1;
-        return new AgentReply(true, Text: $"Moved {what} {r.Text}; it is now in level #{now}. Ctrl+Z in the panel undoes it.");
+        return new AgentReply(true, Text: $"Moved {what} {r.Text}; it is now in level #{now}. {UndoKey} in the panel undoes it.");
     }
 }

@@ -7,9 +7,19 @@
     <RootNamespace>DoableStack.Cli</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- On a Mac ds is inside DoableStack.app (SPEC-macOS §5.5; build/Build-Mac.ps1), compiled to native code like the app: one
+       small file, where every extra library would need a signature of its own. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+    <PublishAot>true</PublishAot>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\DoableStack.Mac\GroupContainer.cs" Link="GroupContainer.cs" />
     <ProjectReference Include="..\DoableStack.Infrastructure\DoableStack.Infrastructure.csproj" />
   </ItemGroup>
 

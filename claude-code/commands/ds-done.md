@@ -18,7 +18,7 @@ Task named by the user: $ARGUMENTS
 3. Run `ds done T<number> --expect "<one distinctive word from that task's title line>" --by-user`. The
    `--expect` word makes `ds` refuse if the number now belongs to a different task. Take the word from the title line itself (the text after `- [T17]`): never from the `source:`, `link:` or `notes:` lines under it, which the check does not look at, so use a word you really saw in the
    title. `--by-user` is correct here: the user typed this command.
-4. Confirm in one short line using the command's output (it names the task). Mention that `Ctrl+Z` in the panel undoes it.
+4. Confirm in one short line using the command's output (it names the task). Mention that `Ctrl+Z` (`⌘Z` on a Mac) in the panel undoes it.
 
 If the output says there is no such task or that the title does not match, say so and read the queue again instead of
 retrying blindly. If DoableStack is not running, tell the user to start it; nothing was changed. If `ds` is not found, say

@@ -9,7 +9,7 @@ compiled to native code for this Mac's processor. It is an app of its own beside
 -Unsigned leaves out the certificate, for GitHub: it shows that the app builds, but the result is not for use.
 -Store builds the universal app under its App Store identifier, signs it for the store and packs it as
 artifacts/DoableStack-<version>-<build number>.pkg. Such an app does not start on a Mac before Apple has signed it again.
-testflight.yml runs it; it needs the two distribution certificates and the app's provisioning profile.
+testflight.yml runs it; it needs the two distribution certificates and the provisioning profiles of the app and of ds.
 
 .EXAMPLE
 ./build/Build-Mac.ps1 -Run
@@ -29,6 +29,7 @@ param(
 	[string] $Version,
 	[string] $BuildNumber,
 	[string] $AppProfile,
+	[string] $DsProfile,
 	[switch] $Run
 )
 
@@ -39,7 +40,7 @@ if( $Store )
 {
 	if( $Unsigned -or $Run ) { throw '-Store builds a signed package for upload: leave out -Unsigned and -Run.' }
 	if( $Version -notmatch '^\d+\.\d+\.\d+$' -or $BuildNumber -notmatch '^\d+$' ) { throw "Not a version and a build number: '$Version', '$BuildNumber'." }
-	if( -not $AppProfile -or -not (Test-Path $AppProfile) ) { throw "-Store needs -AppProfile. Not found: '$AppProfile'." }
+	foreach( $file in $AppProfile, $DsProfile ) { if( -not $file -or -not (Test-Path $file) ) { throw "-Store needs -AppProfile and -DsProfile. Not found: '$file'." } }
 	$Universal = $true
 	if( -not $PSBoundParameters.ContainsKey('Identity') ) { $Identity = 'Apple Distribution' }
 }
@@ -62,6 +63,17 @@ if( "$(dotnet --version 2>$null)" -notmatch '^10\.' -and (Test-Path "$microsoft/
 $sdk = dotnet --version
 if( $LASTEXITCODE -or "$sdk" -notmatch '^10\.' ) { throw "This needs the .NET 10 SDK, but $((Get-Command dotnet).Source) gives '$sdk'. See DEVELOPMENT.md, 'Developing on macOS'." }
 
+# The team id is the certificate's OU. The code in brackets after the certificate's name is something else.
+$team = 'UNSIGNED00'
+if( -not $Unsigned )
+{
+	$pem = security find-certificate -c $Identity -p
+	if( $LASTEXITCODE ) { throw "No '$Identity' certificate. See DEVELOPMENT.md, '$($Store ? 'Uploading to TestFlight' : 'Developing on macOS')'." }
+	$subject = $pem | openssl x509 -noout -subject
+	if( "$subject" -notmatch 'OU\s*=\s*([A-Z0-9]{10})' ) { throw "No team id in the certificate: $subject" }
+	$team = $Matches[1]
+}
+
 # Signed on the Mac's own disk: codesign refuses a bundle on a network share.
 $out = "$HOME/Library/Caches/$($Store ? 'DoableStackStore' : 'DoableStackDev')"
 $app = "$out/DoableStack.app"
@@ -69,9 +81,12 @@ $intel = "$out/intel/DoableStack.app"
 foreach( $old in $app, "$out/intel" ) { if( Test-Path $old ) { Remove-Item $old -Recurse -Force } }
 New-Item $out -ItemType Directory -Force | Out-Null
 
-$id = 'com.hqcodeshop.doablestack'
-# Without these, the project's own values: the development app, com.hqcodeshop.doablestack.dev.
+# The app group that the app and ds share. Not the same for both apps, or ds of one would talk to the other. Short, because the
+# path of the socket in its folder must fit in 103 bytes; with the team id in front it needs no registration at Apple.
+$id = $Store ? 'com.hqcodeshop.doablestack' : 'com.hqcodeshop.doablestack.dev'
+$group = $Store ? "$team.ds" : "$team.dsdev"
 $identityArgs = $Store ? @("-p:ApplicationId=$id", "-p:ApplicationDisplayVersion=$Version", "-p:ApplicationVersion=$BuildNumber") : @()
+$versionArgs = $Store ? @("-p:Version=$Version") : @()
 $rids = @($Universal ? @('osx-arm64', 'osx-x64') : ((uname -m) -eq 'arm64' ? 'osx-arm64' : 'osx-x64'))
 foreach( $rid in $rids )
 {
@@ -81,7 +96,15 @@ foreach( $rid in $rids )
 	Invoke-Tool "Building the app for $rid" { dotnet publish "$root/src/DoableStack.Mac" -c Release -r $rid --artifacts-path $parts @identityArgs }
 	$built = Get-ChildItem "$parts/bin" -Recurse -Directory -Filter 'DoableStack.app' | Sort-Object LastWriteTime | Select-Object -Last 1
 	if( -not $built ) { throw "No DoableStack.app under $parts/bin." }
-	Invoke-Tool 'Copying the app' { ditto $built.FullName ($rid -eq $rids[0] ? $app : $intel) }
+	$bundle = $rid -eq $rids[0] ? $app : $intel
+	Invoke-Tool 'Copying the app' { ditto $built.FullName $bundle }
+
+	# ds is an app bundle of its own: a sandboxed program needs an Info.plist with a bundle identifier.
+	Invoke-Tool "Building ds for $rid" { dotnet publish "$root/src/DoableStack.Cli" -c Release -r $rid --artifacts-path $parts -o "$parts/ds" @versionArgs }
+	New-Item "$bundle/Contents/Helpers/ds.app/Contents/MacOS" -ItemType Directory -Force | Out-Null
+	Copy-Item "$parts/ds/ds" "$bundle/Contents/Helpers/ds.app/Contents/MacOS/ds"
+	Copy-Item "$root/src/DoableStack.Cli/macOS/Info.plist" "$bundle/Contents/Helpers/ds.app/Contents/Info.plist"
+	Invoke-Tool 'Making ds executable' { chmod 755 "$bundle/Contents/Helpers/ds.app/Contents/MacOS/ds" }
 }
 if( $Universal )
 {
@@ -106,25 +129,32 @@ Remove-Item $icons -Recurse -Force
 Invoke-Tool 'Info.plist to XML' { plutil -convert xml1 "$app/Contents/Info.plist" }
 Edit-Plist "$app/Contents/Info.plist" 'Add :CFBundleIconFile string AppIcon'
 
-$entitlements = "$root/src/DoableStack.Mac/DoableStack.entitlements"
+$ds = "$app/Contents/Helpers/ds.app"
+Edit-Plist "$ds/Contents/Info.plist" "Set :CFBundleIdentifier $id.ds"
+Copy-Item "$root/src/DoableStack.Mac/DoableStack.entitlements" "$out/app.entitlements"
+Copy-Item "$root/src/DoableStack.Cli/macOS/ds.entitlements" "$out/ds.entitlements"
+foreach( $plist in "$app/Contents/Info.plist", "$ds/Contents/Info.plist" ) { Edit-Plist $plist "Add :DoableStackGroup string $group" }
+foreach( $file in "$out/app.entitlements", "$out/ds.entitlements" )
+{
+	Edit-Plist $file 'Add :com.apple.security.application-groups array'
+	Edit-Plist $file "Add :com.apple.security.application-groups:0 string $group"
+}
 if( $Store )
 {
-	# The team id is the certificate's OU. The code in brackets after the certificate's name is something else.
-	$pem = security find-certificate -c $Identity -p
-	if( $LASTEXITCODE ) { throw "No '$Identity' certificate. See DEVELOPMENT.md, 'Uploading to TestFlight'." }
-	$subject = $pem | openssl x509 -noout -subject
-	if( "$subject" -notmatch 'OU\s*=\s*([A-Z0-9]{10})' ) { throw "No team id in the certificate: $subject" }
-	$team = $Matches[1]
+	Edit-Plist "$ds/Contents/Info.plist" "Set :CFBundleShortVersionString $Version"
+	Edit-Plist "$ds/Contents/Info.plist" "Set :CFBundleVersion $BuildNumber"
+	Edit-Plist "$ds/Contents/Info.plist" 'Add :CFBundleSupportedPlatforms array'
+	Edit-Plist "$ds/Contents/Info.plist" 'Add :CFBundleSupportedPlatforms:0 string MacOSX'
 
 	# These two tie the signature to the provisioning profile.
-	Copy-Item $entitlements "$out/store.entitlements"
-	$entitlements = "$out/store.entitlements"
-	Edit-Plist $entitlements "Add :com.apple.application-identifier string $team.$id"
-	Edit-Plist $entitlements "Add :com.apple.developer.team-identifier string $team"
+	Edit-Plist "$out/app.entitlements" "Add :com.apple.application-identifier string $team.$id"
+	Edit-Plist "$out/ds.entitlements" "Add :com.apple.application-identifier string $team.$id.ds"
+	foreach( $file in "$out/app.entitlements", "$out/ds.entitlements" ) { Edit-Plist $file "Add :com.apple.developer.team-identifier string $team" }
 
 	# TestFlight, unlike the App Store itself, always wants a profile (Apple TN3125). A downloaded file carries a quarantine
 	# mark, which the App Store refuses.
 	Copy-Item $AppProfile "$app/Contents/embedded.provisionprofile"
+	Copy-Item $DsProfile "$ds/Contents/embedded.provisionprofile"
 	Invoke-Tool 'Removing quarantine marks' { xattr -cr $app }
 }
 
@@ -132,10 +162,12 @@ if( -not $Unsigned )
 {
 	# From the inside out: a bundle's signature covers what is in it.
 	foreach( $file in Get-ChildItem "$app/Contents" -Recurse -File -Filter '*.dylib' ) { Invoke-Tool "Signing $($file.Name)" { codesign --force --sign $Identity $file.FullName } }
-	Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements $entitlements $app }
+	Invoke-Tool 'Signing ds' { codesign --force --sign $Identity --options runtime --entitlements "$out/ds.entitlements" $ds }
+	Invoke-Tool 'Signing the app' { codesign --force --sign $Identity --options runtime --entitlements "$out/app.entitlements" $app }
 	Invoke-Tool 'Checking the signature' { codesign --verify --strict $app }
 }
 Write-Host "`nBuilt $app ($($rids -join ', '))"
+Write-Host "ds: $ds/Contents/MacOS/ds"
 
 if( $Store )
 {

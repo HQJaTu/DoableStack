@@ -19,7 +19,7 @@ Given by the user: $ARGUMENTS
 3. Run `ds edit T<number> <new title> --expect "<one distinctive word from the CURRENT title line>"`. The word is checked
    against the title as it is now, not the new one, and must come from the title line itself (the text after `- [T17]`),
    never from the `source:`, `link:` or `notes:` lines. It makes `ds` refuse if the number now belongs to a different task.
-4. Confirm in one short line using the command's output (it shows the old and the new title). Mention that `Ctrl+Z` in the
+4. Confirm in one short line using the command's output (it shows the old and the new title). Mention that `Ctrl+Z` (`⌘Z` on a Mac) in the
    panel restores the old title.
 
 If the output says there is no such task or that the title does not match, say so and read the queue again instead of

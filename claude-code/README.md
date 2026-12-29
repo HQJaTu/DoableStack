@@ -18,6 +18,25 @@ claude mcp list
 
 `claude mcp list` should show `doablestack: ds mcp - ✓ Connected`. Start a new Claude Code session and ask "what's next?". For the permissions to allow, see [Permissions](#mcp-tools-ds-mcp) below. For the commands as well, do step 2 of the [one-time setup](#one-time-setup-per-machine).
 
+## On a Mac
+
+`ds` is inside the app, because an app from the App Store may not install anything elsewhere. Give Claude Code its full path, in Terminal:
+
+```sh
+claude mcp add --scope user doablestack -- /Applications/DoableStack.app/Contents/Helpers/ds.app/Contents/MacOS/ds mcp
+claude mcp list
+```
+
+The `/ds-*` commands call `ds` by name, so they need a link to it in a folder on your PATH, and the command files:
+
+```sh
+mkdir -p ~/.local/bin ~/.claude/commands
+ln -s /Applications/DoableStack.app/Contents/Helpers/ds.app/Contents/MacOS/ds ~/.local/bin/ds
+cp claude-code/commands/*.md ~/.claude/commands/
+```
+
+`ds` answers only while the app is running with a stack open. A task added at another time waits, and is in the Inbox when the app opens your stack. Undo in the panel is `⌘Z`.
+
 ## `/ds-*` commands
 
 Twelve commands to use DoableStack without leaving Claude Code (SPEC §7.4, step C1):
