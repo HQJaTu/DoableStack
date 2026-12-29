@@ -13,19 +13,27 @@ internal sealed class AppDelegate : NSApplicationDelegate
     private AgentDoor _door = null!;
     private StackPanel _panel = null!;
     private NewTaskWindow _newTask = null!;
+    private SettingsWindow _settings = null!;
     private NSStatusItem _icon = null!;
     private NSMenu _menu = null!;
     private NSImage? _logo;
     private bool _problem;
     private bool _justOpened;
     private bool _backToPanel; // New task was opened from the panel, so the panel gets the keys back
+    private bool _settingsFromPanel; // the same for Settings
 
     public override void DidFinishLaunching(NSNotification notification)
     {
+        ThemeSetting.Apply();
         _folder = new StackFolder(_stack);
         _door = new AgentDoor(_stack, _folder);
         _panel = new StackPanel(_stack, _folder);
         _newTask = new NewTaskWindow(_stack);
+        _settings = new SettingsWindow(_folder);
+        _settings.Finished += OnSettingsFinished;
+        // The panel floats above ordinary windows, but a pinned one must not cover Settings while the user is in it.
+        _settings.DidBecomeKey += (_, _) => { _panel.Level = NSWindowLevel.Normal; _settings.OrderFront(null); };
+        _settings.DidResignKey += (_, _) => _panel.Level = NSWindowLevel.Floating;
         _panel.AddRequested += AddTask;
         _panel.Finished += GiveFocusBack;
         _newTask.Finished += OnNewTaskFinished;
@@ -78,7 +86,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
         NSTimer.CreateScheduledTimer(1, _ =>
         {
             _justOpened = false;
-            if (_panel.IsVisible) _panel.Open(); // not closed by the user meanwhile
+            if (_panel.IsVisible && !_settings.IsVisible) _panel.Open(); // not closed by the user meanwhile
         });
     }
 
@@ -96,10 +104,29 @@ internal sealed class AppDelegate : NSApplicationDelegate
         if (_backToPanel && _panel.IsVisible) _panel.Open(); else GiveFocusBack();
     }
 
+    // Not over a question that waits for its answer.
+    private void OpenSettings()
+    {
+        if (NSApplication.SharedApplication.ModalWindow is not null) return;
+        if (!_settings.IsVisible) _settingsFromPanel = _panel.IsKeyWindow;
+        _settings.Open();
+    }
+
+    private void OnSettingsFinished()
+    {
+        if (_settingsFromPanel && _panel.IsVisible) _panel.Open(); else GiveFocusBack();
+    }
+
     // Only ever after a key or click of the user. The newer Activate() is a request that macOS refuses after a click on the menu
     // bar icon: the panel was in view, but the keys still went to the other app.
 #pragma warning disable CA1422 // obsolete since macOS 14, but there is no other way that works here (tried on 27.3)
-    public static void ComeToFront() => NSApplication.SharedApplication.ActivateIgnoringOtherApps(true);
+    public static void ComeToFront()
+    {
+        var app = NSApplication.SharedApplication;
+        // macOS would bring Settings along from behind the other app, but it is there only when the user asks for it.
+        if (!app.Active) foreach (var settings in app.DangerousWindows.OfType<SettingsWindow>()) settings.OrderOut(null);
+        app.ActivateIgnoringOtherApps(true);
+    }
 #pragma warning restore CA1422
 
     // Hiding the app makes macOS activate the previous one and give its window the keys.
@@ -150,6 +177,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
         _menu.AddItem(new NSMenuItem($"Open stack  ({Shortcut.ShowStack.Label})", (_, _) => _panel.Open()));
         _menu.AddItem(NSMenuItem.SeparatorItem);
         _menu.AddItem(new NSMenuItem("Choose folder…", (_, _) => { _panel.Open(); _folder.Choose(); }));
+        _menu.AddItem(new NSMenuItem("Settings…", (_, _) => OpenSettings()));
         _menu.AddItem(new NSMenuItem("Quit DoableStack", (_, _) => NSApplication.SharedApplication.Terminate(this)));
         ShowState();
     }
@@ -173,9 +201,11 @@ internal sealed class AppDelegate : NSApplicationDelegate
     }
 
     // An app without a Dock icon shows no menu, but ⌘V, ⌘Q and the rest work only through one.
-    private static void MainMenu()
+    private void MainMenu()
     {
         var app = new NSMenu();
+        app.AddItem(new NSMenuItem("Settings…", (_, _) => OpenSettings()) { KeyEquivalent = "," });
+        app.AddItem(new NSMenuItem("Close", new Selector("performClose:"), "w"));
         app.AddItem(new NSMenuItem("Quit DoableStack", new Selector("terminate:"), "q"));
         var edit = new NSMenu("Edit");
         foreach (var (title, action, key) in new[] { ("Undo", "undo:", "z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a") })

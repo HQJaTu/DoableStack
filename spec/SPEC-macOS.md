@@ -233,7 +233,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
 - **Pin** (SPEC §5.4): a button in the title bar, and an entry in the right-click menu. It has no key, as on Windows (`P` is reserved for *Place…*). A pinned panel does not hide with the app (`CanHide`), because the app hides itself to give the keys back; macOS then still activates the previous app **[measured]**. It also stays on top of a full-screen app, which the user wants. New task gives them to the panel only when it was opened from there.
 - **Menu bar icon:** the logo's four bars and tick in one colour (§10.20). A warning triangle takes its place while there is a problem to read.
-- **Still missing beside Windows:** drag and drop, clicking a link in the list, and Settings.
+- **Still missing beside Windows:** drag and drop, clicking a link in the list, and two things in Settings (§5.6).
 
 ### 5.3 Global shortcuts
 
@@ -261,6 +261,20 @@ This is the largest unknown after the sandbox itself.
 - The `/ds-*` commands call `ds` by name, so the user adds a link by hand (`claude-code/README.md`, "On a Mac").
 - **The app answers `ds` only while a stack is open** (§10.22). It empties the spool each time a stack opens.
 - The app must be useful without Claude Code (guideline 4.2.3). It is.
+
+### 5.6 Settings
+
+`⌘,`, or *Settings…* in the menu of the menu bar icon. Every choice counts at once; there is no *Save*, as usual on a Mac.
+
+The window is there only when the user asks for it. It stays open while the user clicks into another app, such as System Settings, but closes when New task or the stack is opened from another app: macOS would otherwise bring it forward too **[measured]**. It lies above a pinned panel while it has the keys.
+
+- **Appearance:** follow macOS, light or dark.
+- **Folder:** the one in use, and a button to choose another. The stack in the other folder is opened; tasks are not copied.
+- **Start at login:** off until the user turns it on (§6). macOS keeps the choice (`SMAppService`), so the window asks macOS for it each time, and says so when macOS wants an approval under *Login Items*.
+- **Claude Code:** the command with the full path of `ds`, and a button that copies it (§5.5).
+- **Compaction:** *Compact Now* (SPEC §6.5).
+
+Not there yet, unlike on Windows: copying the stack to a newly chosen folder, and *Delete all my data*, which is needed before the release because deleting the app does not clear its settings (§8.2). Shortcuts come later (§10.16).
 
 ## 6. Packaging and distribution
 
@@ -395,7 +409,11 @@ The four-bar icon and the pin came next and pass 11 more tests on the same Mac. 
 - On the Intel Mac the updated app kept the prototype's file name, `DoableStackPoc.app`. Deleting it and installing again gave the right one. Only Macs that had the prototype can have this.
 - **Deleting the app does not clear its settings:** the folder and the pin were still there after installing it again.
 
-**`ds` in the app** (2026-12-29, development build on the M1): pass, on its first run on a Mac. `ds stack` and a symbolic link to it, adding, noting, placing, renaming, a refused `--expect`, the spool while the app was closed, and `ds mcp` in a Claude Code session, with no question from macOS. `ds stack` takes 17 to 18 ms, and 275 ms the first time. `ds` is 24 of the app's 39 MB, for both processors. Still to test: `ds` as TestFlight delivers it, on Intel, and that the `ds` of the development build and of the store app do not mix, for which the store app needs its `ds` first.
+**`ds` in the app** (2026-12-29, development build on the M1): pass, on its first run on a Mac. `ds stack` and a symbolic link to it, adding, noting, placing, renaming, a refused `--expect`, the spool while the app was closed, and `ds mcp` in a Claude Code session, with no question from macOS. `ds stack` takes 17 to 18 ms, and 275 ms the first time. `ds` is 24 of the app's 39 MB, for both processors.
+
+**`ds` from TestFlight** (version 0.2.6, build 31, 2026-12-29): pass, on both Macs, with no question from macOS. `ds stack` takes 17 ms on the M1 and 31 to 32 ms on the Intel Mac, after a first call of 0.3 to 0.6 s. The `ds` of the development build and of the store app do not mix, for reading or for waiting tasks. A task added with `ds` on the M1 was on the Intel Mac in 4 to 5 s. While two Macs add tasks at the same time, task numbers can still change (SPEC §10.21), so a `ds` command that changes a task should always give `--expect`.
+
+**Settings** (2026-12-29, development build on the M1): 15 of 15 tests pass, after four small fixes. Start at login works from a development build, and macOS shows a notification when it is turned on. Not seen: macOS asking for an approval, and a real logout and login.
 
 Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
