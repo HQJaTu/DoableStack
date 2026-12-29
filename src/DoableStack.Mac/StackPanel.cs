@@ -181,28 +181,8 @@ internal sealed class StackPanel : NSPanel
         var at = (int)_table.SelectedRow;
         _rows = open ? PanelRows.Build(_stack, $"empty: press N, or {Shortcut.NewTask.Label} anywhere") : [];
         _table.ReloadData();
-        var select = Nearest(before, at);
-        if (select < 0) select = IndexOf(r => r.Item is not null);
+        var select = PanelRows.KeepSelection(before, at, _rows);
         if (select >= 0) Select(select); else _table.DeselectAll(null);
-    }
-
-    // The selection stays with its task. When that is gone, it goes to the next one below that is still listed, or else above:
-    // a jump to the top would let the next key hit a task in Now that nobody chose.
-    private int Nearest(IReadOnlyList<PanelRow> before, int at)
-    {
-        if (at < 0 || at >= before.Count) return -1;
-        foreach (var row in before.Skip(at).Concat(before.Take(at).Reverse()))
-        {
-            var now = row.Item is { } item ? IndexOf(r => r.Item?.Id == item.Id) : -1;
-            if (now >= 0) return now;
-        }
-        return -1;
-    }
-
-    private int IndexOf(Func<PanelRow, bool> match)
-    {
-        for (int i = 0; i < _rows.Count; i++) if (match(_rows[i])) return i;
-        return -1;
     }
 
     private PanelRow? RowAt(nint i) => i >= 0 && i < _rows.Count ? _rows[(int)i] : null;
