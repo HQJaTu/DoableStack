@@ -11,8 +11,7 @@ public sealed record EraseResult(IReadOnlyList<string> Problems)
 /// user chose and may hold other files. The programs (<c>bin</c>, the installed app) are not data and stay.</summary>
 public static class DataEraser
 {
-    // In the data folder (SPEC §6.2): every device's op log, the shared snapshot and the archive.
-    private static readonly string[] StackFolders = ["devices", "archive"];
+    // In the data folder, with StorageMover.StackFolders.
     private static readonly string[] StackFiles = [SnapshotFile.FileName, SnapshotFile.FileName + ".tmp"];
 
     // In %LOCALAPPDATA%\DoableStack: settings, panel placement, tasks waiting in the spool, and the local data folder.
@@ -44,7 +43,7 @@ public static class DataEraser
 
     private static void EraseStack(string root, List<string> problems)
     {
-        DeleteOwn(root, StackFolders, StackFiles, problems);
+        DeleteOwn(root, StorageMover.StackFolders, StackFiles, problems);
         if (Directory.Exists(root))
             foreach (var probe in Directory.EnumerateFiles(root, ".write-test-*")) Delete(probe, problems);
         RemoveIfEmpty(root, problems);

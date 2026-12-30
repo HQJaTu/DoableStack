@@ -218,7 +218,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - **Online-only files:** reading one may block while it downloads. Read off the UI thread.
 - **File events** in a picked cloud folder arrive, for OneDrive and iCloud Drive, also for files written on another device **[measured]**. The 60 s poll stays as the fallback.
 - **Settings and window positions** live in the app's container; the spool and socket in the app group container.
-- **The device's name** (its folder under `devices`) is made once and kept in the app's container: the Mac's `LocalHostName` and six random characters. Never `Environment.MachineName`, as on Windows: without a fixed host name, macOS takes that from the network (`dhcp15` **[measured]**), so it can change, or later belong to another Mac, and two Macs would then write one op file. Not solved: a Mac set up from another one's backup may copy the saved name **[verify]** (§10, item 13).
+- **The device's name** (its folder under `devices`) is made once and kept in the app's container: the Mac's `LocalHostName` and six random characters. Never `Environment.MachineName`, as on Windows: without a fixed host name, macOS takes that from the network (`dhcp15` **[measured]**), so it can change, or later belong to another Mac, and two Macs would then write one op file. The name is kept with the Mac's *Hardware UUID*. When that differs at start, the Mac was set up from another one's backup, and it makes a name of its own; when macOS does not give it, the name stays. The UUID never leaves the Mac (§10, item 13). The sandbox lets the app read it **[measured]**.
 
 ### 5.2 Menu bar, panel and popup
 
@@ -233,7 +233,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
 - **Pin** (SPEC §5.4): a button in the title bar, and an entry in the right-click menu. It has no key, as on Windows (`P` is reserved for *Place…*). A pinned panel does not hide with the app (`CanHide`), because the app hides itself to give the keys back; macOS then still activates the previous app **[measured]**. It also stays on top of a full-screen app, which the user wants. New task gives them to the panel only when it was opened from there.
 - **Menu bar icon:** the logo's four bars and tick in one colour (§10.20). A warning triangle takes its place while there is a problem to read.
-- **Still missing beside Windows:** drag and drop, clicking a link in the list, and two things in Settings (§5.6).
+- **Still missing beside Windows:** drag and drop, and clicking a link in the list.
 
 ### 5.3 Global shortcuts
 
@@ -269,12 +269,14 @@ This is the largest unknown after the sandbox itself.
 The window is there only when the user asks for it. It stays open while the user clicks into another app, such as System Settings, but closes when New task or the stack is opened from another app: macOS would otherwise bring it forward too **[measured]**. It lies above a pinned panel while it has the keys.
 
 - **Appearance:** follow macOS, light or dark.
-- **Folder:** the one in use, and a button to choose another. The stack in the other folder is opened; tasks are not copied.
+- **Folder:** the one in use, and a button to choose another. As on Windows (SPEC §6.2, §10.29), the stack is copied to the new folder, and then the app asks whether the old one keeps a copy. A folder that has a stack already is opened as it is, after a question. *Choose folder…* in the menu does the same. The app does not restart: it closes the stack, copies, and opens it in the new place. If copying fails, the stack opens in the old folder again.
 - **Start at login:** off until the user turns it on (§6). macOS keeps the choice (`SMAppService`), so the window asks macOS for it each time, and says so when macOS wants an approval under *Login Items*.
 - **Claude Code:** the command with the full path of `ds`, and a button that copies it (§5.5).
 - **Compaction:** *Compact Now* (SPEC §6.5).
 
-Not there yet, unlike on Windows: copying the stack to a newly chosen folder, and *Delete all my data*, which is needed before the release because deleting the app does not clear its settings (§8.2). Shortcuts come later (§10.16).
+- **Your data:** *Delete All My Data* (SPEC §10.29) deletes the stack in the open folder, the tasks that wait in the spool, start at login and the app's settings, and quits. When the folder cannot be opened, it says that the stack stays there. Return does not press a button that deletes: it has to be clicked.
+
+Shortcuts come later (§10.16).
 
 ## 6. Packaging and distribution
 
@@ -415,6 +417,8 @@ The four-bar icon and the pin came next and pass 11 more tests on the same Mac. 
 
 **Settings** (2026-12-29, development build on the M1): 15 of 15 tests pass, after four small fixes. Start at login works from a development build, and macOS shows a notification when it is turned on. Not seen: macOS asking for an approval, and a real logout and login.
 
+**Device name, moving the stack and *Delete All My Data*** (2026-12-30, development build on the M1): 15 of 15 tests pass. A changed hardware id gave a new device name, and no task was lost. The sandbox also lets the app delete the picked folder itself, once it is empty. Not seen: a real restore from another Mac's backup, a copy that fails halfway (unit-tested only), and deleting a task that waits in the spool.
+
 Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
 ## 9. Risks
@@ -443,7 +447,7 @@ Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its 
 10. **Runtime** *(Resolved 2026-12-23)*: **Native AOT**. P1 found that CoreCLR runs in the sandbox too (§8.1), but Native AOT gives the smaller download, the ten times faster start and no JIT entitlement to explain in App Review. It needs the generated JSON code of §2.2.
 11. **Cloud folder** *(Resolved 2026-12-23)*: the Mac app offers both **iCloud Drive and OneDrive** (§5.1); both pass P1 (§8.1).
 12. **New task activates the app** *(Resolved 2026-12-23)*: supersedes the non-activating panel of §5.2, which left Terminal without the keys. The app activates while New task is open and hides when it closes.
-13. **Device name after a restore** *(Open)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. To be settled before P2.
+13. **Device name after a restore** *(Resolved 2026-12-29)*: a Mac set up from another one's backup may start with the same device name (§5.1), and two Macs would then write one op file. **The name is kept with the Mac's Hardware UUID, and another Mac makes a new name.** Nothing is asked, and no task is lost: the old name's op files stay in the shared folder as another device's. A name from before this rule is kept.
 14. **Where the app is built** *(Resolved 2026-12-26)*: **GitHub builds, signs and uploads to TestFlight**, in a workflow started by hand with the tag, like *Store MSIX*. The certificates, profiles and upload key become secrets in a protected environment, so each use needs an approval. First step: an unsigned build of the combined app on every pull request, which needs no secrets. Testing on both Macs and submitting for App Review stay manual. *(2026-12-28: the workflow is `testflight.yml`, and its first run succeeded. Its first build was the prototype under the real identifiers, from a branch.)* *(2026-12-29: it uploads the app itself, from a tag, still without `ds` and for test folders only. An update from the prototype keeps the chosen folder and the device name, because both store them under the same keys.)*
 15. **Identifiers** *(Resolved 2026-12-27)*: the app is `com.hqcodeshop.doablestack`, which replaces the earlier suggestion `com.doablestack.app`; `ds` is `com.hqcodeshop.doablestack.ds`. The SKU in App Store Connect is `doablestack-macos`: an internal reference that customers do not see and that cannot change.
 16. **Shortcuts that the user can change** *(Deferred 2026-12-28)*: wanted, after the first version of the app (§5.3). The Windows app has the same gap (SPEC §5.1), so the rules for a valid combination are to be shared where they can.

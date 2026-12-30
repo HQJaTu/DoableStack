@@ -17,6 +17,7 @@ internal sealed class StackFolder(WorkStack stack)
     private bool _scoped; // access to _url was started, so it must be stopped
     private QueueStorage? _storage;
     private int _attempt; // a later choice makes an earlier one, still opening, void
+    private bool _moving; // the stack is being copied or deleted, so nothing else may be opened
 
     public FolderState State { get; private set; } = FolderState.NotChosen;
 
@@ -24,6 +25,9 @@ internal sealed class StackFolder(WorkStack stack)
     public string? Error { get; private set; }
 
     public string? Path => _url?.Path;
+
+    /// <summary>The stack is on its way to another folder, or being opened.</summary>
+    public bool Busy => _moving || State == FolderState.Opening;
 
     /// <summary>The state changed.</summary>
     public event Action? Changed;
@@ -34,6 +38,7 @@ internal sealed class StackFolder(WorkStack stack)
     /// <summary>Opens the remembered folder. Also the way to try again after a failure.</summary>
     public void Reopen()
     {
+        if (_moving) return;
         if (NSUserDefaults.StandardUserDefaults.DataForKey(BookmarkKey) is not { } data) { Set(FolderState.NotChosen); return; }
 
         var url = NSUrl.FromBookmarkData(data, NSUrlBookmarkResolutionOptions.WithSecurityScope, null, out var stale, out var error);
@@ -51,8 +56,10 @@ internal sealed class StackFolder(WorkStack stack)
         _ = Open(url, scoped: true);
     }
 
+    /// <summary>Asks for a folder. A stack that is open is copied to the new one, unless that has a stack already.</summary>
     public void Choose()
     {
+        if (_moving) return;
         var dialog = NSOpenPanel.OpenPanel;
         dialog.CanChooseDirectories = true;
         dialog.CanChooseFiles = false;
@@ -70,8 +77,115 @@ internal sealed class StackFolder(WorkStack stack)
             if (State == FolderState.Open) Problem?.Invoke(refused); else Set(State, refused);
             return;
         }
+        if (State == FolderState.Open && _url is { } old)
+        {
+            if (!SamePath(old, url)) _ = Switch(old, url);
+            return;
+        }
         Remember(url);
         _ = Open(url, url.StartAccessingSecurityScopedResource());
+    }
+
+    // SPEC §6.2: the stack goes along to a new folder, and data that is already there is never overwritten.
+    private async Task Switch(NSUrl old, NSUrl url)
+    {
+        string from = old.Path!, to = url.Path!;
+        _moving = true;
+        try
+        {
+            using var oldAccess = new Access(old);
+            using var newAccess = new Access(url);
+            var (problem, hasStack) = await Task.Run(() => (StorageResolver.CheckWritable(to), StorageMover.HasData(to)));
+            if (problem is not null) { Problem?.Invoke($"Your stack stays where it was. {CannotUse(to, problem)}"); return; }
+            if (hasStack)
+            {
+                if (!Dialogs.Confirm("This folder already has a stack. Open that one?",
+                    $"{to}\n\nYour current stack is not copied there. It stays in:\n{from}", "Open")) return;
+                Remember(url);
+                await Open(url, url.StartAccessingSecurityScopedResource());
+                return;
+            }
+
+            // Closed first, so that everything is written and nothing more comes while it is copied.
+            Close();
+            _url = url;
+            Set(FolderState.Opening);
+            try { await Task.Run(() => StorageMover.Copy(from, to)); }
+            catch (Exception ex)
+            {
+                await Open(old, old.StartAccessingSecurityScopedResource());
+                Problem?.Invoke($"Your stack stays where it was, because copying it to {to} failed: {ex.Message}");
+                return;
+            }
+            Remember(url);
+            // Before the new folder is opened: copying the last changes over must not overwrite what is written there from now on.
+            var notDeleted = KeepOldCopy(from) ? null : await DeleteOld(from, to);
+            await Open(url, url.StartAccessingSecurityScopedResource());
+            if (notDeleted is not null) Problem?.Invoke(notDeleted);
+        }
+        catch (Exception ex) // nobody awaits this, so anything not shown here would be lost
+        {
+            Problem?.Invoke($"Changing the folder failed: {ex.Message}");
+        }
+        finally { _moving = false; }
+    }
+
+    // SPEC §10.29: the user decides whether a copy stays behind, and deleting it is the choice that needs the warning.
+    private static bool KeepOldCopy(string from) =>
+        Dialogs.Confirm("Your stack was copied to the new folder. Keep a copy in the old one too?",
+            $"{from}\n\nDoableStack no longer updates or deletes a copy that you keep.", "Keep a Copy", "Delete…")
+        || !Dialogs.ConfirmDelete("Delete your stack from the old folder?",
+            $"{from}\n\nEvery task, note and the archive there are deleted permanently. Your stack is safe in the new folder. Other files in the old folder are not touched.\n\n{SyncWarning}",
+            "Delete the Old Stack");
+
+    // Gives the reason when something was not deleted.
+    private static async Task<string?> DeleteOld(string from, string to)
+    {
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                // Another computer can have written to the old folder while the question was open.
+                StorageMover.CopyChanged(from, to);
+                return DataEraser.EraseStack(from);
+            });
+            return result.Complete ? null : DeleteByHand(result);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The stack in {from} was not deleted, because its latest changes could not be copied: {ex.Message}";
+        }
+    }
+
+    public const string SyncWarning = "If this folder syncs to your other computers, the stack is deleted on them too. Close DoableStack there first: one that is still running writes its tasks back.";
+
+    public static string DeleteByHand(EraseResult result) =>
+        "Some files could not be deleted, so delete them by hand:\n" + string.Join("\n", result.Problems.Take(10));
+
+    /// <summary>Deletes the stack from the open folder (SPEC §10.29). It is closed first, so nothing is written back.</summary>
+    public async Task<EraseResult> Erase()
+    {
+        if (State != FolderState.Open || _url is not { } url) return new EraseResult([]);
+        _moving = true;
+        try
+        {
+            using var access = new Access(url);
+            var root = url.Path!;
+            Close();
+            Set(FolderState.NotChosen);
+            return await Task.Run(() => DataEraser.EraseStack(root));
+        }
+        finally { _moving = false; }
+    }
+
+    private static bool SamePath(NSUrl a, NSUrl b) => string.Equals(a.Path?.TrimEnd('/'), b.Path?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+
+    // Keeps the sandbox open for a folder while its files are copied or deleted, whatever is the open folder meanwhile.
+    private sealed class Access(NSUrl url) : IDisposable
+    {
+        private readonly bool _started = url.StartAccessingSecurityScopedResource();
+
+        public void Dispose() { if (_started) url.StopAccessingSecurityScopedResource(); }
     }
 
     // Until milestone P2 is done, an unfinished app must not reach the stack that is in daily use (SPEC-macOS §8).
