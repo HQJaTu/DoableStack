@@ -109,6 +109,7 @@ internal sealed class SettingsWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(useDefault); buttons.Children.Add(save); buttons.Children.Add(cancel);
         panel.Children.Add(buttons);
+        panel.Children.Add(new TextBlock { Text = AppVersion.Text, Foreground = Brushes.Gray, Margin = new Thickness(0, 14, 0, 0) });
 
         Content = panel;
         Loaded += (_, _) => _path.Focus();

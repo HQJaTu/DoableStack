@@ -20,6 +20,8 @@
     <!-- LibraryImport's generated P/Invoke code (Native.cs) is unsafe code. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>$(DoableStackLogoDir)doablestack.ico</ApplicationIcon>
+    <!-- A build from source says so (AppVersion). Build-Msi.ps1 and Build-Msix.ps1 pass the real version. -->
+    <Version>0.0.0-dev</Version>
   </PropertyGroup>
 
 </Project>

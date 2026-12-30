@@ -229,11 +229,13 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 - **Coming to the front after a click on the menu bar icon** needs `ActivateIgnoringOtherApps`, obsolete since macOS 14. macOS refuses the newer `Activate()` there: the panel was in view, but the keys still went to Terminal **[measured]**.
 - **Until a stack is open the panel stays in view**, also after a click elsewhere: it is all a new user has to go by. It also stays when macOS closes its question about access to the folder. A refused folder is explained above the button.
 - **The panel's highlight stays close** when its task goes away: the next listed task below, or else above. A jump to the top would let a second key in a hurry hit a task in Now.
-- **A text box never opens with its text selected** (§10.19).
+- **A text box never opens with its text selected** (§10.19), keeps a long text on one line, and scrolls to the cursor.
+- **After a question or the folder dialog the window that had the keys gets them back.** macOS gave them to the floating panel instead, also when the question came from Settings **[measured]**.
 - `⌘` takes the place of `Ctrl`: `⌘Z` Undo, `⌘,` Settings, `⌘Q` Quit.
 - **Pin** (SPEC §5.4): a button in the title bar, and an entry in the right-click menu. It has no key, as on Windows (`P` is reserved for *Place…*). A pinned panel does not hide with the app (`CanHide`), because the app hides itself to give the keys back; macOS then still activates the previous app **[measured]**. It also stays on top of a full-screen app, which the user wants. New task gives them to the panel only when it was opened from there.
 - **Menu bar icon:** the logo's four bars and tick in one colour (§10.20). A warning triangle takes its place while there is a problem to read.
-- **Still missing beside Windows:** drag and drop, and clicking a link in the list.
+- **Drag and drop, and links in the list,** work as on Windows (SPEC §5.4): where a drop goes (`PanelDrop`) and which part of a title is the link (`PanelRow.Links`) are decided in Core, for both apps. The app draws the mark itself, because AppKit's own cannot frame a level of several rows. A task cannot be dragged out of the panel.
+- **A problem shown at the bottom of the panel** goes away when the user closes the panel or another folder opens, but not when another app comes to the front: the message can be about something to do there.
 
 ### 5.3 Global shortcuts
 
@@ -418,6 +420,8 @@ The four-bar icon and the pin came next and pass 11 more tests on the same Mac. 
 **Settings** (2026-12-29, development build on the M1): 15 of 15 tests pass, after four small fixes. Start at login works from a development build, and macOS shows a notification when it is turned on. Not seen: macOS asking for an approval, and a real logout and login.
 
 **Device name, moving the stack and *Delete All My Data*** (2026-12-30, development build on the M1): 15 of 15 tests pass. A changed hardware id gave a new device name, and no task was lost. The sandbox also lets the app delete the picked folder itself, once it is empty. Not seen: a real restore from another Mac's backup, a copy that fails halfway (unit-tested only), and deleting a task that waits in the spool.
+
+**Drag and drop, and links in the list** (2026-12-30, development build on the M1): 22 of 22 tests pass. Dragging in a pinned panel works at once while another app is in front. On the way, two faults in the text boxes and in who gets the keys after a question were fixed (§5.2).
 
 Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 

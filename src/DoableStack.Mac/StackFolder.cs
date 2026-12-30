@@ -68,7 +68,7 @@ internal sealed class StackFolder(WorkStack stack)
         dialog.Prompt = "Use This Folder";
         // In the sandbox the home folder is the app's container, so the real one is named by hand.
         dialog.DirectoryUrl = NSUrl.FromFilename($"/Users/{Environment.UserName}");
-        if (dialog.RunModal() != (nint)(long)NSModalResponse.OK || dialog.Url is not { } url) return;
+        if (Dialogs.KeepKeys(dialog.RunModal) != (nint)(long)NSModalResponse.OK || dialog.Url is not { } url) return;
 
         if (!IsTestFolder(url))
         {
