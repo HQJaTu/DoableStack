@@ -102,4 +102,25 @@ public class PanelRowsTests
         var rows = PanelRows.Build(Three().Stack, "");
         Assert.Equal("A", rows[PanelRows.KeepSelection([], -1, rows)].Item!.Title);
     }
+
+    private static string[] LinksOf(string title)
+    {
+        var s = new WorkStack();
+        s.Capture(title);
+        var row = PanelRows.Build(s, "")[^1];
+        return [.. row.Links.Select(l => row.Text.Substring(l.Start, l.Length))];
+    }
+
+    [Fact]
+    public void The_address_and_the_mark_open_the_link() =>
+        Assert.Equal(["https://example.com/a", " 🔗"], LinksOf("Read https://example.com/a today"));
+
+    [Fact]
+    public void A_mark_typed_in_the_title_is_not_the_link() =>
+        Assert.Equal(["https://example.com/a", " 🔗"], LinksOf("🔗 see https://example.com/a"));
+
+    [Theory]
+    [InlineData("No link")]
+    [InlineData("Read http://example.com/a")]
+    public void Without_an_https_link_nothing_opens(string title) => Assert.Empty(LinksOf(title));
 }

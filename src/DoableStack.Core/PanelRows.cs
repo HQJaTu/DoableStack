@@ -11,11 +11,29 @@ public sealed record PanelRow(string Text, PanelSection Section, WorkItem? Item 
 
     /// <summary>A header or a hint: it cannot be selected.</summary>
     public bool Header => Item is null;
+
+    /// <summary>The parts of <see cref="Text"/> that open the task's link when clicked: the address, if the title has it, and
+    /// the 🔗 with the space before it. Only an https link has them (SPEC §10.20).</summary>
+    public IReadOnlyList<(int Start, int Length)> Links
+    {
+        get
+        {
+            if (Item?.SourceLink is not { } url || !LinkDetector.IsHttps(url)) return [];
+            var links = new List<(int, int)>();
+            var address = Text.IndexOf(url, StringComparison.Ordinal);
+            if (address >= 0) links.Add((address, url.Length));
+            var mark = Text.LastIndexOf(PanelRows.Mark, StringComparison.Ordinal); // the title can have one of its own
+            if (mark > 0) links.Add((mark - 1, PanelRows.Mark.Length + 1));
+            return links;
+        }
+    }
 }
 
 /// <summary>What the panel lists, from top to bottom (SPEC §5.4): #1 NOW, #2 NEXT, the rest of the stack, Waiting, Inbox.</summary>
 public static class PanelRows
 {
+    internal const string Mark = "🔗";
+
     /// <param name="howToAdd">Shown when there is no task at all. It names a button and a shortcut, so it comes from the shell.</param>
     public static IReadOnlyList<PanelRow> Build(WorkStack stack, string howToAdd)
     {
@@ -69,5 +87,5 @@ public static class PanelRows
         foreach (var t in level) rows.Add(new($"{prefix}{t.Title}{LinkMark(t)}", section, t, i));
     }
 
-    private static string LinkMark(WorkItem x) => x.SourceLink is null ? "" : "  🔗";
+    private static string LinkMark(WorkItem x) => x.SourceLink is null ? "" : $"  {Mark}";
 }

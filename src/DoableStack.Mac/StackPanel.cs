@@ -9,6 +9,7 @@ namespace DoableStack.Mac;
 /// offers to choose one.</summary>
 internal sealed class StackPanel : NSPanel
 {
+    private const string DragType = "com.hqcodeshop.doablestack.task"; // the task's id
     private const string PinnedKey = "pinned";
     private const string Help = "1 Now solo · 2 Now parallel · 3 Next · ⇧3 join Next · 4 Bottom · D done · ⇧D whole level · W wait · ⌫ drop · N or + add · E edit · O open link · ⌥↑↓ move · ⌘Z undo · ⌘, settings · ⌘Q quit · right-click for a menu · Esc close";
 
@@ -21,6 +22,7 @@ internal sealed class StackPanel : NSPanel
     private readonly NSTextField _message = NSTextField.CreateWrappingLabel("");
     private readonly NSButton _retry;
     private readonly NSButton _pin = new();
+    private readonly DropMarkView _mark = new();
     private IReadOnlyList<PanelRow> _rows = [];
     private bool _told; // _status holds a problem, not the help text
 
@@ -38,10 +40,14 @@ internal sealed class StackPanel : NSPanel
         {
             HeaderView = null, RowHeight = 24, IntercellSpacing = new CGSize(0, 0), Style = NSTableViewStyle.FullWidth,
             AllowsEmptySelection = true, AllowsMultipleSelection = false, BackgroundColor = NSColor.Clear,
-            Delegate = new Rows(this), DataSource = new Count(this), Menu = new NSMenu { Delegate = new RowMenu(this) },
+            Delegate = new Rows(this), DataSource = new Tasks(this), DraggingDestinationFeedbackStyle = NSTableViewDraggingDestinationFeedbackStyle.None, Menu = new NSMenu { Delegate = new RowMenu(this) },
         };
         _table.AddColumn(new NSTableColumn("task") { ResizingMask = NSTableColumnResizing.Autoresizing });
         _table.ColumnAutoresizingStyle = NSTableViewColumnAutoresizingStyle.Uniform;
+        _table.RegisterForDraggedTypes([DragType]);
+        _table.SetDraggingSourceOperationMask(NSDragOperation.Move, isLocal: true);
+        _table.SetDraggingSourceOperationMask(NSDragOperation.None, isLocal: false);
+        _table.Activated += (_, _) => OnClick();
         _table.DoubleClick += (_, _) => { if (RowAt(_table.ClickedRow)?.Item is { } item) Edit(item); };
         _scroll = new NSScrollView { DocumentView = _table, HasVerticalScroller = true, DrawsBackground = false };
 
@@ -66,7 +72,7 @@ internal sealed class StackPanel : NSPanel
 
         Layout();
         _stack.Changed += Refresh;
-        _folder.Changed += Refresh;
+        _folder.Changed += () => { if (_folder.State == FolderState.Opening) ShowHelp(); Refresh(); };
         Refresh();
 
         if (!SetFrameUsingName("panel")) PlaceTopRight();
@@ -114,7 +120,7 @@ internal sealed class StackPanel : NSPanel
         MakeFirstResponder(_table);
     }
 
-    /// <summary>Shows a problem in place of the help text, until the next one.</summary>
+    /// <summary>Shows a problem in place of the help text, until the user closes the panel or a folder opens.</summary>
     public void Tell(string message)
     {
         _told = true;
@@ -123,9 +129,18 @@ internal sealed class StackPanel : NSPanel
         _status.TextColor = NSColor.Label;
     }
 
+    private void ShowHelp()
+    {
+        _told = false;
+        _status.StringValue = Help;
+        _status.TextColor = NSColor.SecondaryLabel;
+    }
+
+    // Not when another app comes to the front: the message can be about something to do there.
     private void Finish()
     {
         OrderOut(null);
+        ShowHelp();
         Finished?.Invoke();
     }
 
@@ -141,6 +156,7 @@ internal sealed class StackPanel : NSPanel
             view.TranslatesAutoresizingMaskIntoConstraints = false;
             content.AddSubview(view);
         }
+        content.AddSubview(_mark);
         _status.SetContentCompressionResistancePriority(1, NSLayoutConstraintOrientation.Horizontal); // wrap, do not widen the panel
         NSLayoutConstraint.ActivateConstraints([
             _scroll.TopAnchor.ConstraintEqualTo(content.TopAnchor),
@@ -261,16 +277,24 @@ internal sealed class StackPanel : NSPanel
     // The hard limit (SPEC §4.3): offer the recommended action instead of refusing silently.
     private void NowParallel(WorkItem item)
     {
-        if (_stack.NowParallel(item.Id) == PlaceResult.LevelFull &&
-            Dialogs.Confirm("#1 already has 3 tasks.", "Make this #1 alone? The current three move to #2 together.", "Make It #1")) _stack.NowSolo(item.Id);
+        MakeRoom(_stack.NowParallel(item.Id), item, 0);
         MakeKeyAndOrderFront(null);
     }
 
     private void JoinNext(WorkItem item)
     {
-        if (_stack.JoinNext(item.Id) == PlaceResult.LevelFull &&
-            Dialogs.Confirm("#2 already has 3 tasks.", "Put this task in its own level just below it?", "Put It Below")) _stack.PlaceBetween(item.Id, 2);
+        MakeRoom(_stack.JoinNext(item.Id), item, 1);
         MakeKeyAndOrderFront(null);
+    }
+
+    private void MakeRoom(PlaceResult result, WorkItem item, int level)
+    {
+        if (result != PlaceResult.LevelFull) return;
+        if (level == 0)
+        {
+            if (Dialogs.Confirm("#1 already has 3 tasks.", "Make this #1 alone? The current three move to #2 together.", "Make It #1")) _stack.NowSolo(item.Id);
+        }
+        else if (Dialogs.Confirm($"#{level + 1} already has 3 tasks.", "Put this task in its own level just below it?", "Put It Below")) _stack.PlaceBetween(item.Id, level + 1);
     }
 
     private void Wait(WorkItem item)
@@ -291,6 +315,59 @@ internal sealed class StackPanel : NSPanel
         if (LinkDetector.IsHttps(item.SourceLink) && NSUrl.FromString(item.SourceLink!) is { } url) NSWorkspace.SharedWorkspace.OpenUrl(url);
     }
 
+    // The first click of a double-click counts too, as on Windows. A drag is not a click.
+    private void OnClick()
+    {
+        var row = _table.ClickedRow;
+        if (RowAt(row)?.Item is not { } item || NSApplication.SharedApplication.CurrentEvent is not { } click) return;
+        if (_table.GetView(0, row, makeIfNecessary: false) is NSTableCellView { TextField: TaskLabel title }
+            && title.IsLinkAt(title.ConvertPointFromView(click.LocationInWindow, null))) OpenLink(item);
+    }
+
+    // ---- drag and drop (SPEC §4.2, §5.4): PanelDrop has the rules ----
+
+    private PanelDrop? DropAt(INSDraggingInfo info)
+    {
+        var p = _table.ConvertPointFromView(info.DraggingLocation, null); // the table counts from the top down
+        var row = _table.GetRow(p);
+        if (row < 0) return _rows.Count > 0 && p.Y > _table.RectForRow(_rows.Count - 1).Bottom ? PanelDrop.At(_rows, _rows.Count, 0) : null;
+        var bounds = _table.RectForRow(row);
+        return PanelDrop.At(_rows, (int)row, (p.Y - bounds.Top) / bounds.Height);
+    }
+
+    // Dragged by its id, because the rows can change under the drag when another device writes.
+    private WorkItem? Dragged(INSDraggingInfo info) =>
+        Guid.TryParse(info.DraggingPasteboard.GetStringForType(DragType), out var id) ? _rows.FirstOrDefault(r => r.Item?.Id == id)?.Item : null;
+
+    private void ShowMark(PanelDrop? drop)
+    {
+        if (drop is null) { _mark.Hidden = true; return; }
+        CGRect first = _table.RectForRow(drop.First), last = _table.RectForRow(drop.Last);
+        var line = drop.Mark != DropMark.Frame;
+        var top = drop.Mark switch { DropMark.LineAbove => first.Top - 1, DropMark.LineBelow => last.Bottom - 2, _ => first.Top };
+        var rows = new CGRect(0, top, _table.Bounds.Width, line ? 3 : last.Bottom - first.Top);
+        _mark.Show(CGRect.Intersect(ContentView!.ConvertRectFromView(rows, _table), _scroll.Frame), line);
+    }
+
+    private bool OnDrop(INSDraggingInfo info)
+    {
+        ShowMark(null);
+        if (DropAt(info) is not { } drop || Dragged(info) is not { } item) return false;
+
+        // The highlight goes along with the task, as when it is moved with a key.
+        for (int i = 0; i < _rows.Count; i++) if (_rows[i].Item?.Id == item.Id) { Select(i); break; }
+        var result = drop.Action == DropAction.Wait ? PlaceResult.Ok : drop.Run(_stack, item.Id);
+        // Questions only after macOS has finished the drag.
+        if (drop.Action == DropAction.Wait || result == PlaceResult.LevelFull)
+            NSTimer.CreateScheduledTimer(0, _ =>
+            {
+                if (drop.Action == DropAction.Wait) { Wait(item); return; }
+                MakeRoom(result, item, drop.Level);
+                MakeKeyAndOrderFront(null);
+            });
+        return true;
+    }
+
     // ---- the parts AppKit asks for ----
 
     private sealed class TaskTable(StackPanel panel) : NSTableView
@@ -299,11 +376,104 @@ internal sealed class StackPanel : NSPanel
         {
             if (!panel.OnKey(theEvent)) base.KeyDown(theEvent);
         }
+
+        public override void DraggingExited(INSDraggingInfo? sender)
+        {
+            base.DraggingExited(sender);
+            panel.ShowMark(null);
+        }
     }
 
-    private sealed class Count(StackPanel panel) : NSTableViewDataSource
+    private sealed class Tasks(StackPanel panel) : NSTableViewDataSource
     {
         public override nint GetRowCount(NSTableView tableView) => panel._rows.Count;
+
+        public override INSPasteboardWriting GetPasteboardWriterForRow(NSTableView tableView, nint row)
+        {
+            if (panel.RowAt(row)?.Item is not { } task) return null!; // a header stays where it is
+            var data = new NSPasteboardItem();
+            data.SetStringForType(task.Id.ToString(), DragType);
+            return data;
+        }
+
+        public override NSDragOperation ValidateDrop(NSTableView tableView, INSDraggingInfo info, nint row, NSTableViewDropOperation dropOperation)
+        {
+            var drop = panel.Dragged(info) is null ? null : panel.DropAt(info);
+            panel.ShowMark(drop);
+            return drop is null ? NSDragOperation.None : NSDragOperation.Move;
+        }
+
+        public override bool AcceptDrop(NSTableView tableView, INSDraggingInfo info, nint row, NSTableViewDropOperation dropOperation) => panel.OnDrop(info);
+
+        // Also when the drag was given up with Esc.
+        public override void DraggingSessionEnded(NSTableView tableView, NSDraggingSession draggingSession, CGPoint endedAtScreenPoint, NSDragOperation operation) =>
+            panel.ShowMark(null);
+    }
+
+    /// <summary>Shows where the dragged task would land. It lies over the list and lets the mouse through.</summary>
+    private sealed class DropMarkView : NSView
+    {
+        private bool _line;
+
+        public DropMarkView() => Hidden = true;
+
+        public void Show(CGRect frame, bool line)
+        {
+            _line = line;
+            Frame = frame;
+            Hidden = frame.IsEmpty;
+            NeedsDisplay = true;
+        }
+
+        public override NSView HitTest(CGPoint aPoint) => null!;
+
+        public override void DrawRect(CGRect dirtyRect)
+        {
+            var blue = NSColor.ControlAccent;
+            (_line ? blue : blue.ColorWithAlphaComponent(0.2f)).SetFill();
+            NSBezierPath.FillRect(Bounds);
+            if (_line) return;
+            blue.SetStroke();
+            var frame = NSBezierPath.FromRect(Bounds.Inset(1, 1));
+            frame.LineWidth = 2;
+            frame.Stroke();
+        }
+    }
+
+    /// <summary>A task's title. The mouse turns into a hand over its link.</summary>
+    private sealed class TaskLabel : NSTextField
+    {
+        private readonly PanelRow _row;
+
+        public TaskLabel(PanelRow row)
+        {
+            _row = row;
+            StringValue = row.Text;
+            Editable = false; Selectable = false; Bordered = false; DrawsBackground = false;
+            Font = NSFont.SystemFontOfSize(NSFont.SystemFontSize)!;
+        }
+
+        public bool IsLinkAt(CGPoint p) => LinkAreas().Any(a => a.Contains(p));
+
+        public override void ResetCursorRects()
+        {
+            base.ResetCursorRects();
+            foreach (var area in LinkAreas()) AddCursorRect(area, NSCursor.PointingHandCursor);
+        }
+
+        // From the width of the text before and in the link. What is cut off with "…" is not there to click.
+        private IEnumerable<CGRect> LinkAreas()
+        {
+            const float padding = 2; // of a label's cell
+            foreach (var (start, length) in _row.Links)
+            {
+                var area = CGRect.Intersect(new CGRect(padding + Width(0, start), 0, Width(start, length), Bounds.Height), Bounds);
+                if (!area.IsEmpty) yield return area;
+            }
+        }
+
+        private double Width(int start, int length) =>
+            new NSAttributedString(_row.Text.Substring(start, length), new NSStringAttributes { Font = Font }).Size.Width;
     }
 
     private sealed class Rows(StackPanel panel) : NSTableViewDelegate
@@ -314,7 +484,7 @@ internal sealed class StackPanel : NSPanel
         public override NSView GetViewForItem(NSTableView tableView, NSTableColumn? tableColumn, nint row)
         {
             var r = panel._rows[(int)row];
-            var title = NSTextField.CreateLabel(r.Text);
+            var title = new TaskLabel(r);
             title.LineBreakMode = NSLineBreakMode.TruncatingTail;
             title.ToolTip = r.Text;
             title.SetContentCompressionResistancePriority(1, NSLayoutConstraintOrientation.Horizontal);

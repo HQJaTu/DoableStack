@@ -32,6 +32,7 @@ internal sealed class NewTaskWindow : NSPanel
             Bordered = false, DrawsBackground = false, FocusRingType = NSFocusRingType.None,
             Delegate = new Keys(this),
         };
+        _text.KeepOnOneLine();
         _hint = NSTextField.CreateLabel("");
         _hint.Frame = new CGRect(16, 12, BoxWidth - 32, 16);
         _hint.Font = NSFont.SystemFontOfSize(11)!;
@@ -63,7 +64,9 @@ internal sealed class NewTaskWindow : NSPanel
         MakeKeyAndOrderFront(null);
         MakeFirstResponder(_text);
         // AppKit selects all the text, and the next letter would replace a draft: go on at its end instead.
-        if (_text.CurrentEditor is { } editor) editor.SelectedRange = new NSRange(_text.StringValue.Length, 0);
+        if (_text.CurrentEditor is not { } editor) return;
+        editor.SelectedRange = new NSRange(_text.StringValue.Length, 0);
+        editor.ShowCursor();
     }
 
     private void ShowHint()

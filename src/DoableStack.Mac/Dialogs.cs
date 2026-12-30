@@ -13,6 +13,7 @@ internal static class Dialogs
     public static string? Ask(string question, string initial = "")
     {
         var text = new TextLine(new CGRect(0, 0, 420, 24)) { StringValue = initial };
+        text.KeepOnOneLine();
         using var alert = new NSAlert { MessageText = question, AccessoryView = text };
         alert.AddButton("OK");
         alert.AddButton("Cancel");
@@ -48,8 +49,18 @@ internal static class Dialogs
     private static bool Run(NSAlert alert)
     {
         IsOpen = true;
-        try { return alert.RunModal() == (nint)(long)NSAlertButtonReturn.First; }
+        try { return KeepKeys(alert.RunModal) == (nint)(long)NSAlertButtonReturn.First; }
         finally { IsOpen = false; }
+    }
+
+    /// <summary>Gives the keys back to the window that had them. macOS gives them to the topmost one, which is the floating
+    /// panel, also when the question came from Settings.</summary>
+    public static nint KeepKeys(Func<nint> runModal)
+    {
+        var before = NSApplication.SharedApplication.KeyWindow;
+        var answer = runModal();
+        if (before is { IsVisible: true }) before.MakeKeyAndOrderFront(null);
+        return answer;
     }
 
     /// <summary>Starts with the cursor at the end. AppKit selects all the text, and one stray key would replace a task's title.</summary>
@@ -58,7 +69,11 @@ internal static class Dialogs
         public override bool BecomeFirstResponder()
         {
             var became = base.BecomeFirstResponder();
-            if (became && CurrentEditor is { } editor) editor.SelectedRange = new NSRange(StringValue.Length, 0);
+            if (became && CurrentEditor is { } editor)
+            {
+                editor.SelectedRange = new NSRange(StringValue.Length, 0);
+                BeginInvokeOnMainThread(editor.ShowCursor); // once the question is laid out
+            }
             return became;
         }
     }

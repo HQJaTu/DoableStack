@@ -18,9 +18,6 @@ namespace DoableStack.App;
 /// D done (Shift+D whole level) · W waiting · Del drop · Alt+↑/↓ move · Ctrl+Z undo · Ctrl+, settings · Ctrl+Q quit · Esc close.</summary>
 internal sealed class FlyoutWindow : Window
 {
-    /// <summary>What dropping at the current mouse position would do, and where to draw the indicator (list coordinates).</summary>
-    private sealed record DropPlan(Func<WorkItem, PlaceResult> Run, Rect Indicator, bool Line, int FullLevel = 0, bool AsksWho = false);
-
     private const string DragFormat = "DoableStack.TaskId";
 
     private readonly WorkStack _stack;
@@ -333,7 +330,7 @@ internal sealed class FlyoutWindow : Window
         Activate(); _list.Focus();
     }
 
-    // ---- drag and drop (SPEC §4.2, §5.4): onto a level = join, between levels = new level, headers = their action ----
+    // ---- drag and drop (SPEC §4.2, §5.4): PanelDrop has the rules ----
 
     private PanelRow? RowUnder(DependencyObject? source) =>
         (source is null ? null : ItemsControl.ContainerFromElement(_list, source) as ListBoxItem)?.DataContext as PanelRow;
@@ -357,11 +354,14 @@ internal sealed class FlyoutWindow : Window
         if (plan is null) { _dropBox.Visibility = Visibility.Collapsed; return; }
 
         var blue = Color.FromRgb(0, 120, 215);
-        _dropBox.Margin = new Thickness(plan.Indicator.Left, plan.Indicator.Top, 0, 0);
-        _dropBox.Width = plan.Indicator.Width; _dropBox.Height = Math.Max(plan.Indicator.Height, 3);
-        _dropBox.Fill = plan.Line ? new SolidColorBrush(blue) : new SolidColorBrush(Color.FromArgb(50, blue.R, blue.G, blue.B));
-        _dropBox.Stroke = plan.Line ? null : new SolidColorBrush(blue);
-        _dropBox.StrokeThickness = plan.Line ? 0 : 2;
+        var line = plan.Mark != DropMark.Frame;
+        // A row that is scrolled out of view has no bounds: the frame then goes to the edge of the list.
+        double top = BoundsOf(plan.First)?.Top ?? 0, bottom = BoundsOf(plan.Last)?.Bottom ?? _list.ActualHeight;
+        _dropBox.Margin = new Thickness(0, plan.Mark switch { DropMark.LineAbove => top - 1, DropMark.LineBelow => bottom - 1, _ => top }, 0, 0);
+        _dropBox.Width = _list.ActualWidth; _dropBox.Height = line ? 3 : Math.Max(bottom - top, 3);
+        _dropBox.Fill = line ? new SolidColorBrush(blue) : new SolidColorBrush(Color.FromArgb(50, blue.R, blue.G, blue.B));
+        _dropBox.Stroke = line ? null : new SolidColorBrush(blue);
+        _dropBox.StrokeThickness = line ? 0 : 2;
         _dropBox.Visibility = Visibility.Visible;
     }
 
@@ -374,7 +374,7 @@ internal sealed class FlyoutWindow : Window
         var plan = PlanDrop(e.GetPosition(_list));
         if (item is null || plan is null) return;
 
-        if (plan.AsksWho)
+        if (plan.Action == DropAction.Wait)
         {
             // The Ask dialog is modal and must not run inside the drop callback of the drag loop.
             Dispatcher.BeginInvoke(new Action(() =>
@@ -384,68 +384,26 @@ internal sealed class FlyoutWindow : Window
             }));
             return;
         }
-        var result = plan.Run(item);
-        Dispatcher.BeginInvoke(new Action(() => Apply(result, item, plan.FullLevel)));
+        var result = plan.Run(_stack, item.Id);
+        Dispatcher.BeginInvoke(new Action(() => Apply(result, item, plan.Level)));
     }
 
-    /// <summary>Works out the action for a mouse position from the row geometry (section headers are not hit-testable,
-    /// so this does not rely on hit testing). Null means "cannot drop here".</summary>
-    private DropPlan? PlanDrop(Point p)
+    /// <summary>Finds the row from the row geometry (section headers are not hit-testable, so this does not rely on hit
+    /// testing). Null means "cannot drop here".</summary>
+    private PanelDrop? PlanDrop(Point p)
     {
         if (_list.ItemsSource is not IReadOnlyList<PanelRow> rows || rows.Count == 0) return null;
 
         for (int i = 0; i < rows.Count; i++)
-            if (BoundsOf(i) is Rect r && p.Y >= r.Top && p.Y <= r.Bottom) return PlanOnRow(rows, i, r, p);
+            if (BoundsOf(i) is Rect r && p.Y >= r.Top && p.Y <= r.Bottom) return PanelDrop.At(rows, i, (p.Y - r.Top) / Math.Max(r.Height, 1));
 
-        // Below the last row: the bottom of the stack.
-        if (BoundsOf(rows.Count - 1) is Rect end && p.Y > end.Bottom)
-            return new DropPlan(it => _stack.Bottom(it.Id), new Rect(0, end.Bottom - 1, _list.ActualWidth, 3), true);
-        return null;
-    }
-
-    private DropPlan? PlanOnRow(IReadOnlyList<PanelRow> rows, int i, Rect r, Point p)
-    {
-        var row = rows[i];
-        if (row.Header) return PlanOnHeader(row.Section, r);
-        if (row.Item is null) return null;
-        if (row.Level < 0)
-            return row.Item.State == WorkState.Waiting ? new DropPlan(_ => PlaceResult.Ok, r, false, AsksWho: true) : null;
-        return PlanOnStackRow(rows, i, r, p);
+        return BoundsOf(rows.Count - 1) is Rect end && p.Y > end.Bottom ? PanelDrop.At(rows, rows.Count, 0) : null;
     }
 
     private Rect? BoundsOf(int i)
     {
         if (_list.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement c || !c.IsVisible) return null;
         return new Rect(c.TranslatePoint(new Point(0, 0), _list), new Size(c.ActualWidth, c.ActualHeight));
-    }
-
-    private DropPlan? PlanOnHeader(PanelSection section, Rect r) => section switch
-    {
-        PanelSection.Now => new DropPlan(it => _stack.NowSolo(it.Id), r, false),
-        PanelSection.Next => new DropPlan(it => _stack.NextUp(it.Id), r, false),
-        PanelSection.Stack => new DropPlan(it => _stack.Bottom(it.Id), r, false),
-        PanelSection.Waiting => new DropPlan(_ => PlaceResult.Ok, r, false, AsksWho: true),
-        _ => null,
-    };
-
-    // A stack row: top/bottom quarter of a level's first/last row = between levels; otherwise join that level.
-    private DropPlan PlanOnStackRow(IReadOnlyList<PanelRow> rows, int i, Rect r, Point p)
-    {
-        double width = _list.ActualWidth;
-        int lv = rows[i].Level;
-        bool SameLevel(int k) => rows[k].Level == lv && rows[k].Item is not null;
-        int first = i, last = i;
-        while (first > 0 && SameLevel(first - 1)) first--;
-        while (last < rows.Count - 1 && SameLevel(last + 1)) last++;
-
-        double rel = (p.Y - r.Top) / Math.Max(r.Height, 1);
-        if (rel < 0.25 && i == first)
-            return new DropPlan(it => _stack.PlaceBetween(it.Id, lv), new Rect(0, r.Top - 1, width, 3), true);
-        if (rel > 0.75 && i == last)
-            return new DropPlan(it => _stack.PlaceBetween(it.Id, lv + 1), new Rect(0, r.Bottom - 1, width, 3), true);
-
-        var top = BoundsOf(first) ?? r; var bottom = BoundsOf(last) ?? r;
-        return new DropPlan(it => _stack.Join(it.Id, lv), new Rect(0, top.Top, width, bottom.Bottom - top.Top), false, FullLevel: lv);
     }
 
     private void Step(int dir)
@@ -460,19 +418,14 @@ internal sealed class FlyoutWindow : Window
     // The row is one TextBlock, so the click is mapped to a character index and compared with where the link sits.
     private WorkItem? LinkAt(MouseEventArgs e)
     {
-        if (e.OriginalSource is not DependencyObject src || RowUnder(src) is not { Item: { SourceLink: { } url } item } row) return null;
+        if (e.OriginalSource is not DependencyObject src || RowUnder(src) is not { Item: { } item, Links: { Count: > 0 } links } row) return null;
         var tb = src as TextBlock ?? FindTextBlock(src);
-        if (tb is null || tb.Text != row.Text || !LinkDetector.IsHttps(url)) return null; // the number tag is not a link
+        if (tb is null || tb.Text != row.Text) return null; // the number tag is not a link
 
         var at = tb.GetPositionFromPoint(e.GetPosition(tb), false);
         if (at is null) return null;
         int i = new TextRange(tb.ContentStart, at).Text.Length;
-
-        int start = row.Text.IndexOf(url, StringComparison.Ordinal);
-        int mark = row.Text.IndexOf("🔗", StringComparison.Ordinal);
-        bool onUrl = start >= 0 && i >= start && i <= start + url.Length;
-        bool onMark = mark >= 0 && i >= mark - 1 && i <= mark + 2;
-        return onUrl || onMark ? item : null;
+        return links.Any(l => i >= l.Start && i <= l.Start + l.Length) ? item : null;
     }
 
     private static TextBlock? FindTextBlock(DependencyObject d)
