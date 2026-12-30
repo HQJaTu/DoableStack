@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -8,9 +9,12 @@ namespace DoableStack.App;
 
 /// <summary>Settings: where the data is stored. Changing it copies the data to the new folder, asks whether the old
 /// folder keeps a copy or is deleted, and asks the app to restart so it reads from there. Also runs compaction on demand (SPEC §6.5), the
-/// mouse way to do what /compact does.</summary>
+/// mouse way to do what /compact does, and gives the command that connects Claude Code.</summary>
 internal sealed class SettingsWindow : Window
 {
+    // ds is on the PATH with both the MSI and the Store package.
+    private const string ClaudeCommand = "claude mcp add --scope user doablestack -- ds mcp";
+
     private readonly StorageLocation _current;
     private readonly StorageLocation _default;
     private readonly AppSettings _settings;
@@ -20,6 +24,7 @@ internal sealed class SettingsWindow : Window
     private readonly Func<Task<string>> _compact;
     private readonly Button _compactButton = new() { Content = "Compact now", Padding = new Thickness(12, 4, 12, 4), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _compactResult = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly Button _copyButton = new() { Content = "Copy command", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(6, 0, 0, 0) };
 
     public bool RestartRequested { get; private set; }
 
@@ -36,10 +41,10 @@ internal sealed class SettingsWindow : Window
         _current = current; _default = defaultLocation; _settings = settings; _store = store; _compact = compact;
 
         Title = "DoableStack settings"; Icon = AppIcon.Window();
-        Width = 620; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        Width = 620; SizeToContent = SizeToContent.Height; MaxHeight = SystemParameters.WorkArea.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; ShowInTaskbar = true;
 
-        var panel = new StackPanel { Margin = new Thickness(18) };
+        var panel = new StackPanel { Margin = new Thickness(18, 18, 18, 4) };
         panel.Children.Add(Heading("Appearance"));
         var look = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         var chosen = Themes.Parse(settings.Theme);
@@ -76,6 +81,19 @@ internal sealed class SettingsWindow : Window
             Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14)
         });
 
+        panel.Children.Add(Heading("Claude Code"));
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Run this once in PowerShell. Claude Code can then read your stack and add to it:",
+            Foreground = Brushes.Gray, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8)
+        });
+        _copyButton.Click += (_, _) => CopyClaudeCommand();
+        var command = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        DockPanel.SetDock(_copyButton, Dock.Right);
+        command.Children.Add(_copyButton);
+        command.Children.Add(new TextBox { Text = ClaudeCommand, IsReadOnly = true, FontFamily = new FontFamily("Consolas"), Padding = new Thickness(4), VerticalContentAlignment = VerticalAlignment.Center });
+        panel.Children.Add(command);
+
         panel.Children.Add(Heading("Compaction"));
         panel.Children.Add(new TextBlock
         {
@@ -98,7 +116,6 @@ internal sealed class SettingsWindow : Window
         var erase = new Button { Content = "Delete all my data…", Padding = new Thickness(12, 4, 12, 4), HorizontalAlignment = HorizontalAlignment.Left };
         erase.Click += (_, _) => ConfirmErase();
         panel.Children.Add(erase);
-        panel.Children.Add(new Border { Height = 16 });
 
         var useDefault = new Button { Content = "Reset to default", ToolTip = _default.Root, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
         useDefault.Click += (_, _) => _path.Text = _default.Root;
@@ -108,10 +125,16 @@ internal sealed class SettingsWindow : Window
         Closed += (_, _) => Theme.Set(Themes.Parse(_settings.Theme)); // not saved: back to the stored choice
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         buttons.Children.Add(useDefault); buttons.Children.Add(save); buttons.Children.Add(cancel);
-        panel.Children.Add(buttons);
-        panel.Children.Add(new TextBlock { Text = AppVersion.Text, Foreground = Brushes.Gray, Margin = new Thickness(0, 14, 0, 0) });
+        var footer = new StackPanel { Margin = new Thickness(18, 12, 18, 18) };
+        footer.Children.Add(buttons);
+        footer.Children.Add(new TextBlock { Text = AppVersion.Text, Foreground = Brushes.Gray, Margin = new Thickness(0, 14, 0, 0) });
 
-        Content = panel;
+        // On a small or scaled-up screen the sections scroll, and the buttons stay in sight.
+        var content = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        content.Children.Add(footer);
+        content.Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
+        Content = content;
         Loaded += (_, _) => _path.Focus();
     }
 
@@ -217,6 +240,19 @@ internal sealed class SettingsWindow : Window
         if (answer != MessageBoxResult.Yes) return;
         EraseRequested = true;
         DialogResult = true; Close();
+    }
+
+    private void CopyClaudeCommand()
+    {
+        try
+        {
+            Clipboard.SetText(ClaudeCommand);
+            _copyButton.Content = "Copied";
+        }
+        catch (COMException) // another program holds the clipboard
+        {
+            Error("The clipboard is in use by another program. Try again, or select the command and press Ctrl+C.");
+        }
     }
 
     private async Task CompactNow()

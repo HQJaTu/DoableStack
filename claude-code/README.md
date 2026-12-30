@@ -2,21 +2,34 @@
 
 Claude Code can use DoableStack in two ways. Both go through `ds.exe` to the running app and follow the same rules.
 
-- **[MCP tools](#mcp-tools-ds-mcp)** (`ds mcp`): Claude uses the stack as tools whenever the conversation calls for it. Easiest with the MSI installed: one command to set up, nothing to copy.
-- **[`/ds-*` commands](#ds--commands)**: you type exactly what should happen. They are files copied from this repository.
+- **[MCP tools](#mcp-tools-ds-mcp)** (`ds mcp`): Claude uses the stack as tools whenever the conversation calls for it. Easiest with DoableStack installed: one command to set up, nothing to copy.
+- **[`/ds-*` commands](#ds--commands)**: you type exactly what should happen. They are files from this repository, so they are a second step.
 
 Use either or both.
 
-## Quick start with the MSI
+## Quick start on Windows
 
-The MSI puts `ds.exe` on your PATH. In PowerShell:
+Both the Microsoft Store version and the MSI put `ds.exe` on your PATH. In PowerShell (Settings in DoableStack has the first command too, with a *Copy command* button):
 
 ```powershell
 claude mcp add --scope user doablestack -- ds mcp
 claude mcp list
 ```
 
-`claude mcp list` should show `doablestack: ds mcp - ✓ Connected`. Start a new Claude Code session and ask "what's next?". For the permissions to allow, see [Permissions](#mcp-tools-ds-mcp) below. For the commands as well, do step 2 of the [one-time setup](#one-time-setup-per-machine).
+`claude mcp list` should show `doablestack: ds mcp - ✓ Connected`. Start a new Claude Code session and ask "what's next?". For the permissions to allow, see [Permissions](#mcp-tools-ds-mcp) below.
+
+This does not add the `/ds-*` commands. To have them as well, download them from this repository, in PowerShell; no clone is needed:
+
+```powershell
+$to = "$env:USERPROFILE\.claude\commands"
+New-Item -ItemType Directory -Force $to | Out-Null
+foreach( $name in 'add', 'later', 'now', 'next', 'stack', 'done', 'wait', 'note', 'place', 'drop', 'edit', 'move' )
+{
+  Invoke-WebRequest "https://raw.githubusercontent.com/HQJaTu/DoableStack/main/claude-code/commands/ds-$name.md" -OutFile "$to\ds-$name.md"
+}
+```
+
+Start a new Claude Code session and type `/ds-` to see them. Run it again after an upgrade to get their latest version.
 
 ## On a Mac
 
@@ -73,9 +86,11 @@ They need the app running and are never spooled.
 
 ## One-time setup (per machine)
 
+This is for a clone of this repository. With DoableStack installed, the [quick start](#quick-start-on-windows) is enough.
+
 Commands are for PowerShell. The `dotnet publish` and `Copy-Item` lines use paths relative to the repository root, so start with `cd` to your clone of this repository (a fresh terminal tab opens in your home folder). The PATH line works from anywhere.
 
-1. **Skip this step if you installed the MSI**: it already put `ds.exe` on your PATH, and a second copy would shadow it. Otherwise publish the command line tool to a folder on your PATH, and add that folder to your user PATH:
+1. **Skip this step if you installed DoableStack** (Microsoft Store or MSI): that already put `ds.exe` on your PATH, and a second copy would shadow it. Otherwise publish the command line tool to a folder on your PATH, and add that folder to your user PATH:
    ```powershell
    $bin = "$env:LOCALAPPDATA\DoableStack\bin"
    dotnet publish src/DoableStack.Cli -c Release -o $bin
@@ -102,7 +117,7 @@ Besides the commands, `ds.exe` is an MCP server (SPEC §7.4 C4). With it, Claude
 conversation calls for it, without a slash command: "what's next?", "add that to my stack", "mark T15 done".
 The commands keep working; use whichever you like.
 
-Set it up once per machine (it needs `ds` on the PATH, which the MSI installer does, or step 1 of the one-time setup):
+Set it up once per machine (it needs `ds` on the PATH, which the Microsoft Store version and the MSI do, or step 1 of the one-time setup):
 
 ```powershell
 claude mcp add --scope user doablestack -- ds mcp
