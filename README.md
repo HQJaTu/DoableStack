@@ -41,7 +41,7 @@ Claude Code can read and change your stack, in two ways. Both talk to the runnin
   ```
 
   Start a new Claude Code session; `/mcp` lists the DoableStack tools.
-- **Slash commands**: `/ds-add`, `/ds-later`, `/ds-now`, `/ds-next`, `/ds-stack`, `/ds-done`, `/ds-wait`, `/ds-note`, `/ds-place`, `/ds-drop`, `/ds-edit` and `/ds-move`, for when you want to say exactly what happens. They are files you copy from this repository.
+- **Slash commands**: `/ds-add`, `/ds-later`, `/ds-now`, `/ds-next`, `/ds-stack`, `/ds-done`, `/ds-wait`, `/ds-note`, `/ds-place`, `/ds-drop`, `/ds-edit` and `/ds-move`, for when you want to say exactly what happens. They are files you download from this repository, as a second step.
 
 Setup, the list of tools and commands, and which permissions to allow are in [claude-code/README.md](claude-code/README.md).
 
