@@ -85,10 +85,9 @@ public static class StorageMover
         try
         {
             foreach (var f in copied) File.Delete(f);
-            var devices = Path.Combine(toRoot, "devices");
-            if (Directory.Exists(devices)) Directory.Delete(devices, recursive: true);
+            Directory.Delete(Path.Combine(toRoot, "devices"), recursive: true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the reason the copy failed says more */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* not there, or the reason the copy failed says more */ }
     }
 
     private static bool IsInside(string path, string folder) =>
