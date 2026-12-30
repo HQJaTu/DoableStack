@@ -20,12 +20,29 @@ internal static class Dialogs
         return Run(alert) ? text.StringValue : null;
     }
 
-    public static bool Confirm(string message, string details, string yes)
+    public static bool Confirm(string message, string details, string yes, string no = "Cancel")
     {
         using var alert = new NSAlert { MessageText = message, InformativeText = details };
         alert.AddButton(yes);
+        alert.AddButton(no);
+        return Run(alert);
+    }
+
+    /// <summary>For what cannot be undone: Return does nothing, so the button has to be clicked.</summary>
+    public static bool ConfirmDelete(string message, string details, string delete)
+    {
+        using var alert = new NSAlert { MessageText = message, InformativeText = details, AlertStyle = NSAlertStyle.Critical };
+        var button = alert.AddButton(delete);
+        button.HasDestructiveAction = true;
+        button.KeyEquivalent = "";
         alert.AddButton("Cancel");
         return Run(alert);
+    }
+
+    public static void Tell(string message, string details)
+    {
+        using var alert = new NSAlert { MessageText = message, InformativeText = details };
+        Run(alert);
     }
 
     private static bool Run(NSAlert alert)

@@ -21,6 +21,7 @@ internal sealed class SettingsWindow : NSWindow
     private readonly NSButton _compact;
     private readonly NSTextField _compactNote = Note("");
     private readonly NSButton _copy;
+    private readonly NSButton _erase;
 
     public SettingsWindow(StackFolder folder) : base(new CGRect(0, 0, TextWidth + 40, 400),
         NSWindowStyle.Titled | NSWindowStyle.Closable, NSBackingStore.Buffered, false)
@@ -36,6 +37,7 @@ internal sealed class SettingsWindow : NSWindow
         _loginSettings = NSButton.CreateButton("Open Login Items…", SMAppService.OpenSystemSettingsLoginItems);
         _compact = NSButton.CreateButton("Compact Now", () => _ = CompactNow());
         _copy = NSButton.CreateButton("Copy Command", CopyCommand);
+        _erase = NSButton.CreateButton("Delete All My Data…", () => EraseRequested?.Invoke());
 
         _content.Orientation = NSUserInterfaceLayoutOrientation.Vertical;
         _content.Alignment = NSLayoutAttribute.Leading;
@@ -44,10 +46,12 @@ internal sealed class SettingsWindow : NSWindow
 
         Section("Appearance", ThemeButtons());
         Section("Folder", _path, _problem, NSButton.CreateButton("Choose Another Folder…", _folder.Choose),
-            Note("The stack in the other folder is opened. Your tasks are not copied there: they stay in this one."));
+            Note("Your stack is copied to the new folder. If that folder already has a stack, you can open that one instead."));
         Section("Start", _login, _loginNote, _loginSettings);
         Section("Claude Code", Note("Run this once in Terminal. Claude Code can then read your stack and add to it:"), Command(), _copy);
         Section("Compaction", Note($"Removes finished tasks older than {Core.Retention.PurgeAfterDays} days and old log files. It runs by itself once a month."), _compact, _compactNote);
+        Section("Your Data", Note("Deletes your stack (every task, note and the archive) and this Mac's settings. DoableStack then quits. Deleting the app does not do this."),
+            _erase);
         _content.AddArrangedSubview(Note($"DoableStack {NSBundle.MainBundle.ObjectForInfoDictionary("CFBundleShortVersionString")}"));
 
         ContentView = _content;
@@ -57,6 +61,8 @@ internal sealed class SettingsWindow : NSWindow
 
     /// <summary>The user closed the window.</summary>
     public event Action? Finished;
+
+    public event Action? EraseRequested;
 
     public void Open()
     {
@@ -114,6 +120,7 @@ internal sealed class SettingsWindow : NSWindow
 
         _compactNote.Hidden = _compactNote.StringValue.Length == 0;
         _compact.Enabled = _folder.State == FolderState.Open;
+        _erase.Enabled = _folder.State != FolderState.Opening;
         FitContent();
     }
 

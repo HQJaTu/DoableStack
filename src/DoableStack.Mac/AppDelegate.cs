@@ -1,7 +1,9 @@
 using AppKit;
 using DoableStack.Core;
+using DoableStack.Infrastructure;
 using Foundation;
 using ObjCRuntime;
+using ServiceManagement;
 
 namespace DoableStack.Mac;
 
@@ -31,6 +33,7 @@ internal sealed class AppDelegate : NSApplicationDelegate
         _newTask = new NewTaskWindow(_stack);
         _settings = new SettingsWindow(_folder);
         _settings.Finished += OnSettingsFinished;
+        _settings.EraseRequested += () => _ = EraseAllData();
         // The panel floats above ordinary windows, but a pinned one must not cover Settings while the user is in it.
         _settings.DidBecomeKey += (_, _) => { _panel.Level = NSWindowLevel.Normal; _settings.OrderFront(null); };
         _settings.DidResignKey += (_, _) => _panel.Level = NSWindowLevel.Floating;
@@ -50,6 +53,8 @@ internal sealed class AppDelegate : NSApplicationDelegate
         _folder.Changed += ShowState;
         _folder.Changed += KeepPanelInView;
         _folder.Changed += _door.Follow;
+        // A task added while no stack is open would be lost. What is typed stays in the box.
+        _folder.Changed += () => { if (_folder.State != FolderState.Open) _newTask.OrderOut(null); };
         _folder.Reopen();
         // The first start: there is nothing else to see, and the menu bar can hide the icon.
         if (_folder.State == FolderState.NotChosen) _panel.Open();
@@ -115,6 +120,39 @@ internal sealed class AppDelegate : NSApplicationDelegate
     private void OnSettingsFinished()
     {
         if (_settingsFromPanel && _panel.IsVisible) _panel.Open(); else GiveFocusBack();
+    }
+
+    // PRIVACY.md §8: everything DoableStack keeps, in the folder and on this Mac.
+    private async Task EraseAllData()
+    {
+        if (_folder.Busy) return;
+        var (state, path) = (_folder.State, _folder.Path);
+        var where = state switch
+        {
+            FolderState.Open => $"Every task, note and the archive in\n{_folder.Path}\nand this Mac's DoableStack settings are deleted permanently. Undo cannot bring them back.\n\n{StackFolder.SyncWarning}",
+            FolderState.Failed => "Only this Mac's DoableStack settings are deleted, because the folder with your stack cannot be opened. The stack stays there.",
+            _ => "No folder is open, so only this Mac's DoableStack settings are deleted.",
+        };
+        if (!Dialogs.ConfirmDelete("Delete all your DoableStack data?", $"{where}\n\nDoableStack quits when it is done.", "Delete All My Data")) return;
+        // The app goes on behind the question, and what is deleted must be what the user was asked about.
+        if (_folder.Busy || _folder.State != state || _folder.Path != path) return;
+
+        List<string> problems = [];
+        try
+        {
+            problems.AddRange((await _folder.Erase()).Problems);
+            _door.Dispose();
+            var spool = GroupContainer.Find().Spool; // tasks from ds that no stack has taken yet
+            if (Directory.Exists(spool)) Directory.Delete(spool, recursive: true);
+        }
+        catch (Exception ex) { problems.Add(ex.Message); } // the rest is still to be deleted
+        if (SMAppService.MainApp.Status is SMAppServiceStatus.Enabled or SMAppServiceStatus.RequiresApproval
+            && !SMAppService.MainApp.Unregister(out var error)) problems.Add($"Start at login: {error?.LocalizedDescription}");
+        NSUserDefaults.StandardUserDefaults.RemovePersistentDomain(NSBundle.MainBundle.BundleIdentifier!);
+
+        if (problems.Count == 0) Dialogs.Tell("Your DoableStack data was deleted.", "DoableStack now quits.");
+        else Dialogs.Tell("Not everything was deleted.", $"{StackFolder.DeleteByHand(new EraseResult(problems))}\n\nDoableStack now quits.");
+        NSApplication.SharedApplication.Terminate(this);
     }
 
     // Only ever after a key or click of the user. The newer Activate() is a request that macOS refuses after a click on the menu
