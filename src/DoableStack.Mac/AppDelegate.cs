@@ -56,8 +56,19 @@ internal sealed class AppDelegate : NSApplicationDelegate
         // A task added while no stack is open would be lost. What is typed stays in the box.
         _folder.Changed += () => { if (_folder.State != FolderState.Open) _newTask.OrderOut(null); };
         _folder.Reopen();
-        // The first start: there is nothing else to see, and the menu bar can hide the icon.
-        if (_folder.State == FolderState.NotChosen) _panel.Open();
+        // The stack on screen shows the user that the app runs: the menu bar can hide the icon (SPEC §10.34). At login the
+        // app starts quietly, unless there is still a folder to choose.
+        if (!StartedAtLogin() || _folder.State == FolderState.NotChosen) _panel.Open();
+    }
+
+    // macOS says so in the event that launched the app, which is there only during DidFinishLaunching. The binding has no
+    // names for the two codes: keyAEPropData and keyAELaunchedAsLogInItem.
+    private static bool StartedAtLogin()
+    {
+        const uint propData = 0x70726474; // 'prdt'
+        const uint launchedAsLogInItem = 0x6C676974; // 'lgit'
+        var launch = NSAppleEventManager.SharedAppleEventManager.CurrentAppleEvent;
+        return launch?.EventID == AEEventID.OpenApplication && launch.ParamDescriptorForKeyword(propData)?.EnumCodeValue() == launchedAsLogInItem;
     }
 
     public override void WillTerminate(NSNotification notification)

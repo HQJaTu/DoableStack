@@ -6,6 +6,7 @@ namespace DoableStack.App;
 internal static partial class Native
 {
     public const int WM_HOTKEY = 0x0312;
+    public const uint ASFW_ANY = uint.MaxValue; // any process may take the foreground
     public const uint MOD_ALT = 1, MOD_SHIFT = 4, MOD_WIN = 8, MOD_NOREPEAT = 0x4000;
 
     // LibraryImport generates the marshalling at build time; it needs AllowUnsafeBlocks in the project. Win32 BOOL is
@@ -17,6 +18,8 @@ internal static partial class Native
     [LibraryImport("user32.dll")] public static partial IntPtr GetForegroundWindow();
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr h);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AllowSetForegroundWindow(uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [LibraryImport("user32.dll")] private static partial uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 

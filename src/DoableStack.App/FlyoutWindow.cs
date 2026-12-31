@@ -177,7 +177,7 @@ internal sealed class FlyoutWindow : Window
 
     public void Toggle() { if (IsVisible) Hide(); else ShowFlyout(); }
 
-    private void ShowFlyout()
+    public void ShowFlyout()
     {
         _restoring = true;
         if (_settings.IsOnScreen()) { Left = _settings.Left; Top = _settings.Top; Width = _settings.Width; Height = _settings.Height; }

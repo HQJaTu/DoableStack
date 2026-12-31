@@ -223,6 +223,7 @@ The sandbox shuts the app out of every folder the user has not picked, so SPEC �
 ### 5.2 Menu bar, panel and popup
 
 - No Dock icon (`LSUIElement`). Left-click toggles the panel, right-click opens the menu.
+- **Starting the app opens the panel** (SPEC §10.34), and so does opening it again from Finder or Launchpad. At login it starts quietly, unless there is no folder yet: the event that launches the app says that it is a login item. **[verify]** at a real login: only a simulated one was tried (§8.2).
 - The menu bar can hide icons behind the notch or when it is full, so the shortcuts and `/exit` must be enough without it (the same rule as for the Windows tray).
 - ~~New task is a **non-activating panel**: the previous app stays active, so there is no focus to give back.~~ *Superseded 2026-12-23 (§10, item 12)*: a non-activating panel took the keys, but when it closed Terminal's window did not get them back, not even after an explicit cooperative activation; BBEdit did **[measured]**.
 - New task **activates the app while it is open and hides the app when it closes**; macOS then activates the previous app and gives its window the keys. It works in a normal and a full-screen window of Terminal and BBEdit, with no flicker or change of Space **[measured]**. The panel joins all Spaces and is a full-screen auxiliary, so it opens over a full-screen app.
@@ -422,6 +423,10 @@ The four-bar icon and the pin came next and pass 11 more tests on the same Mac. 
 **Device name, moving the stack and *Delete All My Data*** (2026-12-30, development build on the M1): 15 of 15 tests pass. A changed hardware id gave a new device name, and no task was lost. The sandbox also lets the app delete the picked folder itself, once it is empty. Not seen: a real restore from another Mac's backup, a copy that fails halfway (unit-tested only), and deleting a task that waits in the spool.
 
 **Drag and drop, and links in the list** (2026-12-30, development build on the M1): 22 of 22 tests pass. Dragging in a pinned panel works at once while another app is in front. On the way, two faults in the text boxes and in who gets the keys after a question were fixed (§5.2).
+
+**Version 0.2.9 from TestFlight** (2026-12-31, both Macs): every test passes, on Intel too: Settings, moving and deleting (cancelled), drag and drop, links, and start at login after a real logout. iCloud once took more than 4 minutes to bring the M1's new tasks to the Intel Mac, which gave its own new tasks the same numbers meanwhile; the merge renumbered them and no task was lost (SPEC §10.21).
+
+**The panel at start** (2026-12-31, development build on the M1): starting the app from Finder opens the panel with the keys in it, and so does opening it again. With a simulated login event the app started quietly. A real login was not seen: start at login was probably never turned on before the logout. *Reopen windows* did not bring the app back.
 
 Not tested: macOS 15, *Don't Allow* in the question about iCloud Drive, and its use beside a Windows PC.
 
