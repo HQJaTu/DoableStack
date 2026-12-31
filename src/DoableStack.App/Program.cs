@@ -26,16 +26,7 @@ internal static class Program
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
 
-        if (quitOnly)
-        {
-            if (!TryAcquire(mutex, 0))
-            {
-                quit.Set();
-                if (!TryAcquire(mutex, 10_000)) return 2; // still running: the installer then deals with the files in use
-            }
-            mutex.ReleaseMutex();
-            return 0;
-        }
+        if (quitOnly) return QuitRunning(mutex, quit);
 
         if (!TryAcquire(mutex, 0))
         {
@@ -74,6 +65,17 @@ internal static class Program
         {
             mutex.ReleaseMutex(); // must be released by the owning (main) thread
         }
+    }
+
+    private static int QuitRunning(Mutex mutex, EventWaitHandle quit)
+    {
+        if (!TryAcquire(mutex, 0))
+        {
+            quit.Set();
+            if (!TryAcquire(mutex, 10_000)) return 2; // still running: the installer then deals with the files in use
+        }
+        mutex.ReleaseMutex();
+        return 0;
     }
 
     private static bool TryAcquire(Mutex mutex, int timeoutMs)
