@@ -77,10 +77,11 @@
 		</StandardDirectory>
 
 		<DirectoryRef Id="APPLICATIONFOLDER">
-			<!-- A tray app is useful only while it runs: start it with Windows (for this user, or for everyone). -->
+			<!-- A tray app is useful only while it runs: start it with Windows (for this user, or for everyone).
+			     With the argument it starts quietly, without showing the stack (SPEC 10.34). -->
 			<Component Id="cmp_Autostart" Guid="b964a6e8-e6db-407a-0002-d963dbbfe339">
 				<RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DoableStack"
-							   Type="string" Value="&quot;[APPLICATIONFOLDER]DoableStack.exe&quot;" KeyPath="yes" />
+							   Type="string" Value="&quot;[APPLICATIONFOLDER]DoableStack.exe&quot; --startup" KeyPath="yes" />
 			</Component>
 
 			<!-- ds.exe on PATH, for Claude Code (claude-code/README.md). The user's PATH for a per-user install, the

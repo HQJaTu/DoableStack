@@ -28,6 +28,7 @@ internal sealed class TrayApp : IDisposable
     // The tray tooltip and every balloon's title.
     private const string AppName = "DoableStack";
     private AgentPipeServer? _agent;
+    private SettingsWindow? _settingsWindow; // while it is open
     private readonly List<string> _startupMessages = new();
     private DateTime _lastProblemBalloon = DateTime.MinValue;
 
@@ -70,6 +71,14 @@ internal sealed class TrayApp : IDisposable
 
         // Monthly compaction (SPEC §6.5), once the message loop runs: the disk work is off the UI thread, the rest is quick.
         System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(() => _ = CompactIfDue()));
+    }
+
+    /// <summary>The user started the app, or started it again: the stack on screen shows that it runs (SPEC §10.34).
+    /// Settings, when open, blocks the panel, so it comes forward instead.</summary>
+    public void ShowStack()
+    {
+        if (_settingsWindow is { } settings) settings.Activate();
+        else _flyout.ShowFlyout();
     }
 
     private QueueStorage? OpenStorage()
@@ -154,7 +163,9 @@ internal sealed class TrayApp : IDisposable
     {
         var def = StorageResolver.Default(_oneDrive, _localAppData);
         var win = new SettingsWindow(_location, def, _appSettings, _settingsStore, async () => (await Compact(onlyIfDue: false)).Summary);
+        _settingsWindow = win;
         win.ShowDialog();
+        _settingsWindow = null;
         if (win.EraseRequested) EraseAllData();
         else if (win.DeleteOldRoot is not null) MoveAndDeleteOld(win.DeleteOldRoot);
         else if (win.RestartRequested) Restart();

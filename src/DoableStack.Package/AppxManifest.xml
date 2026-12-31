@@ -7,9 +7,10 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop rescap">
+  IgnorableNamespaces="uap uap3 uap10 desktop rescap">
 
   <Identity Name="{IdentityName}" Publisher="{Publisher}" Version="{Version}" ProcessorArchitecture="x64" />
 
@@ -29,7 +30,8 @@
 
   <Applications>
     <!-- The tray app. The startup task replaces the MSI's Run entry: Windows turns it on after the first start, and the
-         user can turn it off in Task Manager → Startup apps. -->
+         user can turn it off in Task Manager → Startup apps. Its argument makes the app start quietly, without showing
+         the stack (SPEC §10.34). -->
     <Application Id="DoableStack" Executable="DoableStack.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="DoableStack" Description="Your work stack"
                           BackgroundColor="transparent"
@@ -47,7 +49,7 @@
             <desktop:ExecutionAlias Alias="ds.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
-        <desktop:Extension Category="windows.startupTask" Executable="DoableStack.exe" EntryPoint="Windows.FullTrustApplication">
+        <desktop:Extension Category="windows.startupTask" Executable="DoableStack.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--startup">
           <desktop:StartupTask TaskId="DoableStackStartup" Enabled="true" DisplayName="DoableStack" />
         </desktop:Extension>
       </Extensions>
