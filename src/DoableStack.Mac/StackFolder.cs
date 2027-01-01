@@ -64,15 +64,16 @@ internal sealed class StackFolder(WorkStack stack)
         dialog.CanChooseDirectories = true;
         dialog.CanChooseFiles = false;
         dialog.CanCreateDirectories = true;
-        dialog.Message = "Choose the folder for your stack, in iCloud Drive or OneDrive.\nWhile the Mac app is being built it opens only a test folder: one with \"poc\" or \"test\" in its name.";
+        dialog.Message = "Choose the folder for your stack, in iCloud Drive or OneDrive." +
+            (DevelopmentBuild ? "\nA development build opens only a folder with \"poc\" or \"test\" in its name." : "\nIf you use DoableStack on another computer, choose the same folder as there.");
         dialog.Prompt = "Use This Folder";
         // In the sandbox the home folder is the app's container, so the real one is named by hand.
         dialog.DirectoryUrl = NSUrl.FromFilename($"/Users/{Environment.UserName}");
         if (Dialogs.KeepKeys(dialog.RunModal) != (nint)(long)NSModalResponse.OK || dialog.Url is not { } url) return;
 
-        if (!IsTestFolder(url))
+        if (DevelopmentBuild && !IsTestFolder(url))
         {
-            var refused = $"\"{url.LastPathComponent}\" was not opened: the Mac app is not ready for your real stack. Choose a folder with \"poc\" or \"test\" in its name.";
+            var refused = $"\"{url.LastPathComponent}\" was not opened: a development build must not reach your real stack. Choose a folder with \"poc\" or \"test\" in its name.";
             // Without a stack to show, the panel has room to say it above the button; an open stack stays open.
             if (State == FolderState.Open) Problem?.Invoke(refused); else Set(State, refused);
             return;
@@ -95,8 +96,9 @@ internal sealed class StackFolder(WorkStack stack)
         {
             using var oldAccess = new Access(old);
             using var newAccess = new Access(url);
-            var (problem, hasStack) = await Task.Run(() => (StorageResolver.CheckWritable(to), StorageMover.HasData(to)));
+            var (problem, hasStack, below) = await Task.Run(() => (StorageResolver.CheckWritable(to), StorageMover.HasData(to), StorageMover.StackBelow(to)));
             if (problem is not null) { Problem?.Invoke($"Your stack stays where it was. {CannotUse(to, problem)}"); return; }
+            if (below is not null) { Problem?.Invoke($"Your stack stays where it was. {ChooseBelow(to, below)}"); return; }
             if (hasStack)
             {
                 if (!Dialogs.Confirm("This folder already has a stack. Open that one?",
@@ -188,7 +190,9 @@ internal sealed class StackFolder(WorkStack stack)
         public void Dispose() { if (_started) url.StopAccessingSecurityScopedResource(); }
     }
 
-    // Until milestone P2 is done, an unfinished app must not reach the stack that is in daily use (SPEC-macOS §8).
+    // A build made for trying things out must not reach the stack that is in daily use (SPEC-macOS §10.23).
+    private static bool DevelopmentBuild => NSBundle.MainBundle.BundleIdentifier?.EndsWith(".dev", StringComparison.Ordinal) != false;
+
     private static bool IsTestFolder(NSUrl url) =>
         new[] { "poc", "test" }.Any(word => (url.LastPathComponent ?? "").Contains(word, StringComparison.OrdinalIgnoreCase));
 
@@ -212,13 +216,14 @@ internal sealed class StackFolder(WorkStack stack)
             // made on the UI thread (§5.1). Opening for real, below, then finds everything on the disk.
             var problem = await Task.Run(() =>
             {
-                if (StorageResolver.CheckWritable(root) is { } reason) return reason;
+                if (StorageResolver.CheckWritable(root) is { } reason) return CannotUse(root, reason);
+                if (StorageMover.StackBelow(root) is { } below) return ChooseBelow(root, below);
                 SnapshotFile.Read(root);
                 new DevicesReader(root).ReadAll();
                 return null;
             });
             if (attempt != _attempt) return;
-            if (problem is not null) { Set(FolderState.Failed, CannotUse(root, problem)); return; }
+            if (problem is not null) { Set(FolderState.Failed, problem); return; }
 
             _storage = QueueStorage.Open(stack, new StorageLocation(root, StorageKind.Custom, "the folder you chose"), DeviceName.Get(),
                 post: a => NSApplication.SharedApplication.BeginInvokeOnMainThread(a));
@@ -237,6 +242,9 @@ internal sealed class StackFolder(WorkStack stack)
 
     private static string CannotUse(string root, string why) =>
         $"DoableStack cannot use {root}: {why}\nIf macOS asked for access and you said no, allow it in System Settings → Privacy & Security → Files & Folders, then try again.";
+
+    private static string ChooseBelow(string root, string below) =>
+        $"There is no stack in {root}, but there is one in {below}. Choose that folder.";
 
     public async Task<string> Compact() =>
         _storage is null ? "No stack is open, so there is nothing to compact." : (await _storage.CompactAsync()).Summary;
