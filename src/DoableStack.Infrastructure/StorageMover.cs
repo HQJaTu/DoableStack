@@ -61,6 +61,11 @@ public static class StorageMover
         return copied;
     }
 
+    /// <summary>The stack in one of the usual places below a folder that has none itself, else null. Someone who picks the
+    /// OneDrive folder, or <c>Apps</c> in it, means the stack in there; a new one beside it would look like lost tasks.</summary>
+    public static string? StackBelow(string root) => HasData(root) ? null :
+        new[] { Path.Combine(root, AppFolders.Name), Path.Combine(root, "Apps", AppFolders.Name) }.FirstOrDefault(HasData);
+
     /// <summary>True if the folder already contains queue data.</summary>
     public static bool HasData(string root)
     {

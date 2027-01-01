@@ -94,4 +94,35 @@ public class StorageMoverTests
         Assert.Equal(MoveOutcome.NothingToCopy, StorageMover.Copy(from, to));
         Assert.False(Directory.Exists(to));
     }
+
+    [Theory]
+    [InlineData("DoableStack")]
+    [InlineData("Apps/DoableStack")]
+    public void A_stack_below_the_picked_folder_is_found(string place)
+    {
+        using var t = new TempDir();
+        var cloud = t.Sub("OneDrive");
+        var stack = Path.Combine(cloud, Path.Combine(place.Split('/')));
+        Write("ops", stack, "devices", "PC", "ops-2026-12.jsonl");
+
+        Assert.Equal(stack, StorageMover.StackBelow(cloud));
+    }
+
+    [Fact]
+    public void A_picked_folder_with_a_stack_of_its_own_is_the_one_meant()
+    {
+        using var t = new TempDir();
+        var cloud = t.Sub("OneDrive");
+        Write("ops", cloud, "devices", "PC", "ops-2026-12.jsonl");
+        Write("ops", cloud, "DoableStack", "devices", "PC", "ops-2026-12.jsonl");
+
+        Assert.Null(StorageMover.StackBelow(cloud));
+    }
+
+    [Fact]
+    public void An_empty_folder_has_no_stack_below_it()
+    {
+        using var t = new TempDir();
+        Assert.Null(StorageMover.StackBelow(t.Sub("OneDrive")));
+    }
 }

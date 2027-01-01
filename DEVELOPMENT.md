@@ -108,7 +108,7 @@ The result is `artifacts\DoableStack-0.2.0.msix`, not signed. Partner Center sig
 
 ## Developing on macOS
 
-[spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan of the macOS port. The app is `src/DoableStack.Mac`: after the setup below, `./build/Build-Mac.ps1 -Run` builds and starts it. It opens only a test folder for now. `poc/macos/` is the prototype before it. The script prints the path of `ds`, which is inside the app; [claude-code/README.md](claude-code/README.md#on-a-mac) says how to use it. The development build and the one from TestFlight each have their own `ds`, which reaches only its own app. The Windows app does not build on a Mac.
+[spec/SPEC-macOS.md](spec/SPEC-macOS.md) has the plan of the macOS port. The app is `src/DoableStack.Mac`: after the setup below, `./build/Build-Mac.ps1 -Run` builds and starts it. This development build opens only a folder with "poc" or "test" in its name, so it cannot reach your real stack. `poc/macos/` is the prototype before it. The script prints the path of `ds`, which is inside the app; [claude-code/README.md](claude-code/README.md#on-a-mac) says how to use it. The development build and the one from TestFlight each have their own `ds`, which reaches only its own app. The Windows app does not build on a Mac.
 
 ### 1. Set up the Mac, once
 
